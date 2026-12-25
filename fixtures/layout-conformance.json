@@ -1,0 +1,32 @@
+{
+  "canvas": {
+    "widthPx": 2560,
+    "heightPx": 1280,
+    "widthPt": 1280,
+    "heightPt": 640
+  },
+  "line": {
+    "id": "name",
+    "template": "{{c1.name}} loved fairy stories.",
+    "fontId": "serif",
+    "boxPt": {
+      "x": 157.5,
+      "y": 383,
+      "w": 300,
+      "h": 22
+    },
+    "align": "center",
+    "valign": "top",
+    "sizePt": 18,
+    "lineHeightPt": 22,
+    "color": "#ffffff"
+  },
+  "expected": {
+    "x": 12.3046875,
+    "y": 59.84375,
+    "w": 23.4375,
+    "h": 3.4375,
+    "fontSizeCqw": 1.40625,
+    "lineHeightRatio": 1.2222222222222223
+  }
+}

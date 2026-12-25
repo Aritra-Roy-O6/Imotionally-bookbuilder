@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "project": {
+    "id": "book-sara-and-the-little-fairy",
+    "slug": "sara-and-the-little-fairy",
+    "title": "Sara and the Little Fairy",
+    "titleTemplate": "{{c1.name}} and the Little Fairy",
+    "description": "A kind-hearted child helps a little fairy find her lost sparkle in a magical garden.",
+    "ageGroup": "Ages 3–7",
+    "theme": "Fantasy",
+    "recipients": ["Kids"],
+    "occasions": ["Birthday"],
+    "featured": true,
+    "published": true,
+    "formats": {
+      "soft-cover": { "pricePaise": 120000, "label": "Paperback", "enabled": true },
+      "hard-cover": { "pricePaise": 300000, "label": "Hardcover", "enabled": true },
+      "ebook": { "pricePaise": 99900, "label": "Ebook", "enabled": true }
+    },
+    "coverColors": [
+      { "id": "pink", "label": "Pink", "color": "#E78AB2" },
+      { "id": "yellow", "label": "Yellow", "color": "#F2D16B" }
+    ],
+    "coverImage": "covers/cover.webp",
+    "galleryImages": [
+      { "src": "covers/page-1.webp", "alt": "Illustration from Sara and the Little Fairy, page 1" },
+      { "src": "covers/page-2.webp", "alt": "Illustration from Sara and the Little Fairy, page 2" },
+      { "src": "covers/page-3.webp", "alt": "Illustration from Sara and the Little Fairy, page 3" }
+    ]
+  },
+  "canvas": {
+    "kind": "spread",
+    "widthPx": 2560,
+    "heightPx": 1280,
+    "widthPt": 1280,
+    "heightPt": 640,
+    "safeMarginPt": 32
+  },
+  "fonts": [
+    { "id": "book-antiqua", "family": "Book Antiqua", "web": null, "print": null }
+  ],
+  "characters": [
+    {
+      "id": "c1",
+      "label": "Child",
+      "gender": "girl",
+      "genderLabelStyle": "child",
+      "nameField": {
+        "minLength": 2,
+        "maxLength": 10,
+        "pattern": "^[A-Za-z]+$",
+        "casing": "none"
+      },
+      "choices": ["hairStyle", "skinTone", "hairColour"]
+    }
+  ],
+  "choices": {
+    "hairStyle": {
+      "label": "Hair style",
+      "options": [{ "id": "bob", "label": "Bob", "code": "H1" }]
+    },
+    "skinTone": {
+      "label": "Skin tone",
+      "options": [
+        { "id": "s1", "label": "Light", "code": "S1", "swatch": "#DCACA9" },
+        { "id": "s2", "label": "Medium", "code": "S2", "swatch": "#B58C8A" }
+      ]
+    },
+    "hairColour": {
+      "label": "Hair colour",
+      "options": [
+        { "id": "hc1", "label": "Brown", "code": "HC1", "swatch": "#49352F" },
+        { "id": "hc2", "label": "Black", "code": "HC2", "swatch": "#211D1E" }
+      ]
+    }
+  },
+  "variants": {
+    "keyOrder": ["hairStyle", "skinTone", "hairColour"],
+    "separator": "_"
+  },
+  "pages": [
+    {
+      "id": "p01",
+      "number": 1,
+      "storyText": "{{c1.name}} loved fairy stories.",
+      "lines": [{
+        "id": "p1-text",
+        "template": "{{c1.name}} loved fairy stories.",
+        "fontId": "book-antiqua",
+        "boxPt": { "x": 157.5, "y": 383, "w": 300, "h": 22 },
+        "align": "center",
+        "valign": "top",
+        "sizePt": 18,
+        "lineHeightPt": 22,
+        "color": "#ffffff"
+      }]
+    },
+    { "id": "p02", "number": 2, "storyText": "Every night, she looked out of her window and wished, “Maybe a fairy will visit me someday.”", "lines": [{
+      "id": "p2-text",
+      "template": "One morning, {{c1.name}} found something\nshining in the grass.",
+      "fontId": "book-antiqua",
+      "boxPt": { "x": 901.35, "y": 186.3, "w": 327.31, "h": 64.82 },
+      "align": "center",
+      "valign": "top",
+      "sizePt": 18,
+      "lineHeightPt": 22,
+      "color": "#000000"
+    }]},
+    { "id": "p03", "number": 3, "storyText": "One morning, {{c1.name}} found something tiny shining in the grass. It was a little fairy!", "lines": [{
+      "id": "p3-text",
+      "template": "{{c1.name}} gently asked,\n“Can I help you?”",
+      "fontId": "book-antiqua",
+      "boxPt": { "x": 1099.17, "y": 121.73, "w": 160.91, "h": 42.82 },
+      "align": "right",
+      "valign": "top",
+      "sizePt": 18,
+      "lineHeightPt": 22,
+      "color": "#000000"
+    }]},
+    { "id": "p04", "number": 4, "storyText": "The fairy had tiny wings and a sparkly pink dress. But she looked sad. “My magic is gone,” she whispered. {{c1.name}} gently asked, “Can I help you?” The fairy nodded. “Yes! I need to find my lost sparkle.”", "lines": [] },
+    { "id": "p05", "number": 5, "storyText": "{{c1.name}} and the fairy searched the garden. They looked under the big green leaves, behind the flowers, and inside a little mushroom. Then {{c1.name}} heard a tiny sound. “Chirp, chirp!” A little bird was stuck in a bush.", "lines": [] },
+    { "id": "p06", "number": 6, "storyText": "{{c1.name}} carefully moved the branches. “Don’t worry, little bird,” she said. The bird flew away happily. The fairy smiled. Suddenly… TWINKLE! A tiny golden sparkle appeared on her wing. “Look!” cried {{c1.name}}. “My magic is coming back!”", "lines": [] },
+    { "id": "p07", "number": 7, "storyText": "They kept walking. Soon they found a little bunny sitting all alone. {{c1.name}} shared her carrot with the bunny. The bunny hopped happily away. TWINKLE! Another golden sparkle appeared. The fairy’s wings began to glow.", "lines": [] },
+    { "id": "p08", "number": 8, "storyText": "The fairy looked at {{c1.name}} with a big smile. “I know where my magic was hiding!” “Where?” {{c1.name}} asked. “In your kind heart!” The fairy waved her little wand. POOF! The whole garden filled with tiny glowing stars.", "lines": [] },
+    { "id": "p09", "number": 9, "storyText": "That evening, {{c1.name}} sat by her window. The little fairy flew up into the moonlight. “Will you come back?” {{c1.name}} asked. “Of course!” said the fairy. “Magic always comes back to a kind heart.” {{c1.name}} smiled. And from that night on, she always looked for a little sparkle in her garden. The End.", "lines": [] }
+  ],
+  "artSource": {
+    "sourcePattern": "{variant}/{variant}/{page}.jpg",
+    "portraitPattern": "{variant}/{variant}/{variant}.jpg",
+    "printExtension": ".jpg",
+    "portraitSourcePattern": "{variant}/{variant}/{variant}.jpg",
+    "sourceFolder": "configured-storefront-public-book",
+    "maxPreviewWidth": 2560
+  }
+}

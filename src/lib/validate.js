@@ -1,0 +1,242 @@
+import { createHash } from "node:crypto";
+import { readdir, readFile, realpath } from "node:fs/promises";
+import path from "node:path";
+import sharp from "sharp";
+import { BookPackageManifestSchema } from "./schema/bookPackage.js";
+import { getExpectedArtFiles, getVariants } from "./variants.js";
+
+function addIssue(issues, severity, pathName, message) {
+  issues.push({ severity, path: pathName, message });
+}
+
+function uniqueness(items, getId, label, issues, pathName) {
+  const seen = new Set();
+  items.forEach((item, index) => {
+    const id = getId(item);
+    if (seen.has(id)) {
+      addIssue(issues, "error", `${pathName}[${index}]`, `Duplicate ${label} "${id}".`);
+    }
+    seen.add(id);
+  });
+}
+
+async function resolvePackageFile(root, relativePath) {
+  const resolved = path.resolve(root, relativePath);
+  const actualRoot = await realpath(root);
+  const actualFile = await realpath(resolved);
+  if (!actualFile.startsWith(`${actualRoot}${path.sep}`)) {
+    throw new Error(`Package file escapes package root: ${relativePath}`);
+  }
+  return actualFile;
+}
+
+async function listFiles(directory, prefix = "") {
+  const entries = await readdir(directory, { withFileTypes: true });
+  const files = [];
+  for (const entry of entries) {
+    const relative = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isSymbolicLink()) {
+      throw new Error(`Package must not contain symbolic links: ${relative}`);
+    }
+    if (entry.isDirectory()) {
+      files.push(...(await listFiles(path.join(directory, entry.name), relative)));
+    } else if (entry.isFile()) {
+      files.push(relative);
+    }
+  }
+  return files;
+}
+
+function validateSemantics(manifest, issues) {
+  uniqueness(manifest.characters, (item) => item.id, "character ID", issues, "characters");
+  uniqueness(manifest.fonts, (item) => item.id, "font ID", issues, "fonts");
+  uniqueness(manifest.pages, (item) => item.id, "page ID", issues, "pages");
+  uniqueness(manifest.pages, (item) => String(item.number), "page number", issues, "pages");
+  uniqueness(manifest.book.coverColors, (item) => item.id, "cover color ID", issues, "book.coverColors");
+
+  const characterIds = new Set(manifest.characters.map(({ id }) => id));
+  const fontIds = new Set(manifest.fonts.map(({ id }) => id));
+  const choiceIds = new Set(Object.keys(manifest.choices));
+  const keyOrder = manifest.variants.keyOrder;
+  uniqueness(keyOrder, (value) => value, "variant key choice", issues, "variants.keyOrder");
+
+  for (const character of manifest.characters) {
+    uniqueness(character.choices, (value) => value, "character choice", issues, `characters.${character.id}.choices`);
+    if (character.nameField.maxLength < character.nameField.minLength) {
+      addIssue(issues, "error", `characters.${character.id}.nameField`, "Maximum name length must be at least the minimum.");
+    }
+    try {
+      new RegExp(character.nameField.pattern);
+    } catch {
+      addIssue(issues, "error", `characters.${character.id}.nameField.pattern`, "Name pattern is not a valid regular expression.");
+    }
+    character.choices.forEach((choiceId) => {
+      if (!choiceIds.has(choiceId)) {
+        addIssue(issues, "error", `characters.${character.id}.choices`, `Unknown choice "${choiceId}".`);
+      }
+    });
+  }
+
+  for (const [choiceId, choice] of Object.entries(manifest.choices)) {
+    uniqueness(choice.options, (option) => option.id, "option ID", issues, `choices.${choiceId}.options`);
+    uniqueness(choice.options, (option) => option.code, "option code", issues, `choices.${choiceId}.options`);
+  }
+
+  keyOrder.forEach((choiceId) => {
+    if (!choiceIds.has(choiceId)) {
+      addIssue(issues, "error", "variants.keyOrder", `Unknown choice "${choiceId}".`);
+    }
+  });
+  manifest.characters.forEach((character) => {
+    character.choices.forEach((choiceId) => {
+      if (!keyOrder.includes(choiceId)) {
+        addIssue(issues, "error", "variants.keyOrder", `Character choice "${choiceId}" is missing from the variant key order.`);
+      }
+    });
+  });
+
+  const tokenPattern = /\{\{([a-z][a-z0-9_-]*)\.name\}\}/g;
+  manifest.pages.forEach((page, pageIndex) => {
+    const lines = page.lines;
+    uniqueness(lines, (line) => line.id, "line ID", issues, `pages[${pageIndex}].lines`);
+    lines.forEach((line, lineIndex) => {
+      if (!fontIds.has(line.fontId)) {
+        addIssue(issues, "error", `pages[${pageIndex}].lines[${lineIndex}].fontId`, `Unknown font "${line.fontId}".`);
+      }
+      const right = line.boxPt.x + line.boxPt.w;
+      const bottom = line.boxPt.y + line.boxPt.h;
+      if (right > manifest.canvas.widthPt || bottom > manifest.canvas.heightPt) {
+        addIssue(issues, "error", `pages[${pageIndex}].lines[${lineIndex}].boxPt`, "Text box falls outside the canvas.");
+      }
+      for (const match of line.template.matchAll(tokenPattern)) {
+        if (!characterIds.has(match[1])) {
+          addIssue(issues, "error", `pages[${pageIndex}].lines[${lineIndex}].template`, `Unknown character token "${match[0]}".`);
+        }
+      }
+    });
+  });
+
+  try {
+    const variants = getVariants(manifest);
+    uniqueness(variants, (variant) => variant.key, "variant key", issues, "variants");
+  } catch (error) {
+    addIssue(issues, "error", "variants", error.message);
+  }
+}
+
+async function validateFiles(packageDir, manifest, issues) {
+  const requiredFiles = new Set([
+    "manifest.json",
+    manifest.book.coverImage,
+    ...manifest.book.galleryImages.map(({ src }) => src),
+    ...manifest.fonts.flatMap((font) => [font.web, font.print].filter(Boolean)),
+    ...getExpectedArtFiles(manifest),
+  ]);
+  const allFiles = await listFiles(packageDir);
+  const fileSet = new Set(allFiles);
+  requiredFiles.forEach((file) => {
+    if (!fileSet.has(file)) {
+      addIssue(issues, "error", file, "Required package file is missing.");
+    }
+  });
+
+  const expectedAspect = manifest.canvas.widthPx / manifest.canvas.heightPx;
+  for (const relative of [
+    manifest.book.coverImage,
+    ...manifest.book.galleryImages.map(({ src }) => src),
+    ...getExpectedArtFiles(manifest).filter((file) => file.startsWith("art/preview/")),
+  ]) {
+    if (!fileSet.has(relative)) continue;
+    try {
+      const file = await resolvePackageFile(packageDir, relative);
+      const metadata = await sharp(await readFile(file)).metadata();
+      if (metadata.width !== manifest.canvas.widthPx) {
+        addIssue(issues, "error", relative, `Image width must be exactly ${manifest.canvas.widthPx}px.`);
+      }
+      if (
+        !metadata.width ||
+        !metadata.height ||
+        metadata.width * manifest.canvas.heightPx !== metadata.height * manifest.canvas.widthPx
+      ) {
+        addIssue(issues, "error", relative, "Image aspect ratio must match the package canvas.");
+      }
+    } catch (error) {
+      addIssue(issues, "error", relative, `Image could not be validated: ${error.message}`);
+    }
+  }
+
+  const checksumsFile = path.join(packageDir, "checksums.json");
+  if (!fileSet.has("checksums.json")) {
+    addIssue(issues, "error", "checksums.json", "Checksum manifest is missing.");
+    return;
+  }
+  let checksums;
+  try {
+    checksums = JSON.parse(await readFile(checksumsFile, "utf8"));
+  } catch {
+    addIssue(issues, "error", "checksums.json", "Checksum manifest is invalid JSON.");
+    return;
+  }
+  const checkableFiles = allFiles.filter((file) => file !== "checksums.json");
+  checkableFiles.forEach((file) => {
+    if (typeof checksums[file] !== "string" || !/^[a-f0-9]{64}$/i.test(checksums[file])) {
+      addIssue(issues, "error", file, "File has no valid SHA-256 checksum.");
+    }
+  });
+  for (const [relative, checksum] of Object.entries(checksums)) {
+    if (!fileSet.has(relative) || relative === "checksums.json") {
+      addIssue(issues, "error", relative, "Checksum references a missing or self-referential file.");
+      continue;
+    }
+    try {
+      const file = await resolvePackageFile(packageDir, relative);
+      const actual = createHash("sha256").update(await readFile(file)).digest("hex");
+      if (actual !== checksum.toLowerCase()) {
+        addIssue(issues, "error", relative, "SHA-256 checksum does not match.");
+      }
+    } catch (error) {
+      addIssue(issues, "error", relative, error.message);
+    }
+  }
+}
+
+export async function validateBookPackage(packageDir, inputManifest) {
+  const issues = [];
+  let manifest = inputManifest;
+  if (!manifest) {
+    try {
+      manifest = JSON.parse(await readFile(path.join(packageDir, "manifest.json"), "utf8"));
+    } catch (error) {
+      return [{ severity: "error", path: "manifest.json", message: `Could not read manifest: ${error.message}` }];
+    }
+  }
+  const parsed = BookPackageManifestSchema.safeParse(manifest);
+  if (!parsed.success) {
+    parsed.error.issues.forEach((issue) =>
+      addIssue(issues, "error", issue.path.join("."), issue.message),
+    );
+    return issues;
+  }
+  validateSemantics(parsed.data, issues);
+  if (issues.some((issue) => issue.severity === "error")) return issues;
+  await validateFiles(packageDir, parsed.data, issues);
+  return issues;
+}
+
+export async function createChecksums(packageDir) {
+  const files = (await listFiles(packageDir))
+    .filter((file) => file !== "checksums.json")
+    .sort();
+  const checksums = {};
+  for (const relative of files) {
+    const file = await resolvePackageFile(packageDir, relative);
+    checksums[relative] = createHash("sha256")
+      .update(await readFile(file))
+      .digest("hex");
+  }
+  return checksums;
+}
+
+export function packageVariants(manifest) {
+  return getVariants(manifest);
+}

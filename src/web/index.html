@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Imotionally Book Builder</title>
+    <style id="builderStyles">
+      body{font-family:system-ui,sans-serif;margin:1rem}
+      main{max-width:80rem;margin:auto}
+      fieldset{margin-block:1rem}
+      label{display:inline-grid;gap:.2rem;margin:.25rem}
+      input,textarea,select,button{font:inherit}
+      textarea{width:min(100%,60rem);min-height:8rem}
+      #editorCanvas{position:relative;container-type:inline-size;max-width:100%;overflow:hidden}
+      #editorCanvas img{display:block;width:100%}
+      .line-box{position:absolute;outline:.08rem solid #6b2fa0;cursor:move;white-space:pre}
+      .line-box.selected{outline:.16rem solid #7b2cbf}
+      .resize-handle{position:absolute;right:-.2rem;bottom:-.2rem;width:.7rem;height:.7rem;background:#7b2cbf;cursor:nwse-resize}
+      .guide{position:absolute;pointer-events:none;outline:.08rem dashed #d43}
+      .toolbar{display:flex;flex-wrap:wrap;gap:.5rem}
+      [hidden]{display:none!important}
+    </style>
+  </head>
+  <body>
+    <main>
+      <h1>Imotionally Book Builder</h1>
+      <p>Local authoring tool. Projects and uploaded files stay in the builder workspace.</p>
+      <fieldset>
+        <legend>Projects</legend>
+        <label>Open project <select id="projectList"></select></label>
+        <button id="openProject">Open</button>
+        <label>New project slug <input id="newSlug" pattern="[a-z0-9]+(-[a-z0-9]+)*"></label>
+        <button id="createProject">Create project</button>
+        <button id="saveProject">Save now</button>
+        <span id="saveStatus" role="status"></span>
+      </fieldset>
+      <section id="workspace" hidden>
+        <fieldset>
+          <legend>Book and canvas</legend>
+          <label>Title <input id="bookTitle"></label>
+          <label>Personalized title template <input id="titleTemplate"></label>
+          <label>Slug <input id="bookSlug" disabled></label>
+          <label>Description <input id="bookDescription"></label>
+          <label>Age group <input id="bookAge"></label>
+          <label>Theme <input id="bookTheme"></label>
+          <label>Recipients (JSON array) <textarea id="recipientsJson"></textarea></label>
+          <label><input id="bookFeatured" type="checkbox"> Featured</label>
+          <label><input id="bookPublished" type="checkbox"> Published</label>
+          <label>Canvas kind <select id="canvasKind"><option>spread</option><option>page</option></select></label>
+          <label>Width px <input id="canvasWidthPx" type="number" min="1"></label>
+          <label>Height px <input id="canvasHeightPx" type="number" min="1"></label>
+          <label>Width pt <input id="canvasWidthPt" type="number" min="1" step=".1"></label>
+          <label>Height pt <input id="canvasHeightPt" type="number" min="1" step=".1"></label>
+          <label>Safe margin pt <input id="canvasSafeMarginPt" type="number" min="0" step=".1"></label>
+          <label>Source folder <input id="sourceFolder" size="60"></label>
+          <label>Source pattern <input id="sourcePattern" value="{variant}/{variant}/{page}.jpg" size="42"></label>
+          <label>Portrait source pattern <input id="portraitSourcePattern" size="42"></label>
+          <label>Cover source file <input id="coverSource" size="42"></label>
+          <label>Gallery page numbers <input id="galleryPageNumbers" placeholder="1, 2, 3"></label>
+          <label>Preview max width <input id="maxPreviewWidth" type="number" min="1"></label>
+          <label>Format prices (JSON paise) <textarea id="formatsJson"></textarea></label>
+          <label>Cover colours (JSON) <textarea id="coverColorsJson"></textarea></label>
+          <label>Occasions (JSON array) <textarea id="occasionsJson"></textarea></label>
+        </fieldset>
+        <fieldset>
+          <legend>Fonts</legend>
+          <div id="fontsList"></div>
+          <label>Font ID <input id="fontId"></label>
+          <label>Family <input id="fontFamily"></label>
+          <label>Web font <input id="webFont" type="file" accept=".woff,.woff2,.ttf,.otf"></label>
+          <label>Print font <input id="printFont" type="file" accept=".woff,.woff2,.ttf,.otf"></label>
+          <button id="addFont">Add or update font files</button>
+          <pre id="fontReport"></pre>
+        </fieldset>
+        <fieldset>
+          <legend>Characters, choices and variants</legend>
+          <label>Characters (JSON) <textarea id="charactersJson"></textarea></label>
+          <label>Choices (JSON) <textarea id="choicesJson"></textarea></label>
+          <label>Variant key order (comma separated) <input id="keyOrder"></label>
+          <label>Separator <input id="variantSeparator" value="_"></label>
+          <p id="variantSummary"></p>
+        </fieldset>
+        <fieldset>
+          <legend>Art matrix</legend>
+          <button id="scanArt">Scan variants and pages</button>
+          <button id="importPreviews">Generate WebP previews</button>
+          <button id="compareReference">Compare reference pixels</button>
+          <div id="artMatrix"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Text layout editor</legend>
+          <label>Page <select id="pageSelect"></select></label>
+          <label>Variant <select id="variantSelect"></select></label>
+          <label>Sample name <select id="sampleName"><option value="shortest">Shortest</option><option value="longest">Longest</option><option value="custom">Custom</option></select></label>
+          <label>Custom name <input id="customName" value="Ari"></label>
+          <label>Story copy <textarea id="storyText"></textarea></label>
+          <label><input id="safeGuide" type="checkbox"> Safe margin</label>
+          <label><input id="centerGuide" type="checkbox"> Centre guide</label>
+          <label>Reference image <input id="referenceFile" type="file" accept="image/*"></label>
+          <label>Reference opacity <input id="referenceOpacity" type="range" min="0" max="1" step=".05" value=".35"></label>
+          <div class="toolbar">
+            <button id="addLine">Add line</button><button id="duplicateLine">Duplicate line</button>
+            <button id="deleteLine">Delete line</button><button id="copyLine">Copy line to page</button>
+            <button id="undo">Undo</button><button id="redo">Redo</button>
+          </div>
+          <div id="editorCanvas"><img id="pageImage" alt="Selected page artwork"></div>
+          <p id="overflowWarning" role="status"></p>
+          <div id="lineControls"></div>
+        </fieldset>
+        <fieldset>
+          <legend>Validation, export and publish</legend>
+          <button id="validateProject">Validate</button>
+          <button id="exportProject">Export versioned package</button>
+          <button id="publishProject">Publish locally</button>
+          <button id="firebasePublish">Firebase publish</button>
+          <pre id="validationReport"></pre>
+          <pre id="exportResult"></pre>
+        </fieldset>
+        <fieldset>
+          <legend>Project data</legend>
+          <label>Advanced project JSON <textarea id="projectJson"></textarea></label>
+          <button id="applyJson">Apply JSON</button>
+        </fieldset>
+      </section>
+    </main>
+    <script type="module" src="/builder.js"></script>
+  </body>
+</html>
