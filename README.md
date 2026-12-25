@@ -49,6 +49,38 @@ The sample uses the existing Sara artwork. The `layer-cut` source uses the same 
 - Firebase publishing intentionally fails with `Not implemented: Firebase is not configured yet`.
 - Local publish requires `storefrontRoot` in the ignored `builder.config.json`.
 
+## Firebase publishing setup
+
+1. Copy `.env.example` to `.env.local`. Load it in your shell before starting the builder.
+2. Create a least-privileged Firebase service account and set `GOOGLE_APPLICATION_CREDENTIALS` to its absolute local JSON path. Never place this file in `src/web`, commit it, or send it to browser code.
+3. Set `FIREBASE_PROJECT_ID`, `FIREBASE_STORAGE_BUCKET`, and optionally `PUBLISH_ADAPTER=firebase`.
+4. Use the Publisher menu in the UI to choose Local storefront or Firebase.
+
+When a package is published, public artwork and fonts are stored below:
+
+```text
+books/{slug}/v{version}/art/preview/{variant}/{page}.webp
+books/{slug}/v{version}/covers/cover.webp
+books/{slug}/v{version}/fonts/{font-id}-{web|print}.{ext}
+books/{slug}/v{version}/manifest.json
+```
+
+Print masters remain private below:
+
+```text
+books/{slug}/v{version}/private/art/print/{variant}/{page}.jpg
+```
+
+Firestore document `books/{slug}` contains:
+
+- `slug`
+- `details`: the package `book` object
+- `manifest`: the complete validated `manifest.json`
+- `currentVersion`
+- `published`: set only after all uploads complete
+
+Imotionally should read the public manifest and assets from these paths and must not expose or read the private print paths.
+
 ## Checks
 
 ```powershell

@@ -16,6 +16,7 @@ import {
 } from "./art.js";
 import { getVariants } from "./variants.js";
 import { projectDirectory, resolveSourceFolder } from "./project.js";
+import { publishPackage } from "./publisher.js";
 
 function digest(value) {
   return createHash("sha256").update(value).digest("hex");
@@ -254,32 +255,7 @@ export async function exportBookPackage(project, { version } = {}) {
 }
 
 export async function publishBookPackage(packageDirectory, options = {}) {
-  if (options.adapter === "firebase") {
-    throw new Error("Not implemented: Firebase is not configured yet");
-  }
-  if (options.adapter !== "local") {
-    throw new Error("Choose a supported publish adapter: local or firebase.");
-  }
-  const { readBuilderConfig, PROJECT_ROOT } = await import("./project.js");
-  const config = await readBuilderConfig();
-  const storefrontRoot = config.storefrontRoot;
-  if (!storefrontRoot) throw new Error("Set storefrontRoot in builder.config.json before local publishing.");
-  const { spawn } = await import("node:child_process");
-  const importer = path.resolve(storefrontRoot, "scripts", "import-book-package.mjs");
-  const absolutePackage = path.resolve(packageDirectory);
-  const command = process.execPath;
-  await new Promise((resolve, reject) => {
-    const child = spawn(command, [importer, absolutePackage], {
-      cwd: storefrontRoot,
-      stdio: "inherit",
-      shell: false,
-    });
-    child.once("error", reject);
-    child.once("exit", (code) =>
-      code === 0 ? resolve() : reject(new Error(`Storefront importer exited with status ${code}.`)),
-    );
-  });
-  return { adapter: "local", packageDirectory: absolutePackage, projectRoot: PROJECT_ROOT };
+  return publishPackage(packageDirectory, options);
 }
 
 export async function generateContactSheet(project, packageDirectory, variant) {

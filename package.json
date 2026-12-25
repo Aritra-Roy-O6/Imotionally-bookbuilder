@@ -15,7 +15,9 @@
   },
   "dependencies": {
     "express": "^5.1.0",
+    "firebase-admin": "^14.7.0",
     "fontkit": "^2.0.4",
+    "multer": "^2.5.0",
     "sharp": "^0.34.5",
     "zod": "^4.6.7"
   },

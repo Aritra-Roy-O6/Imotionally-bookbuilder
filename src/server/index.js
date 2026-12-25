@@ -2,6 +2,8 @@ import { createHash } from "node:crypto";
 import { access, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import express from "express";
+import multer from "multer";
+import sharp from "sharp";
 import {
   BUILDER_VERSION,
   PROJECT_ROOT,
@@ -29,6 +31,10 @@ const app = express();
 const port = Number(process.env.PORT ?? 4177);
 app.disable("x-powered-by");
 app.use(express.json({ limit: "20mb" }));
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 12 * 1024 * 1024, files: 10 },
+});
 
 function jsonError(response, error, status = 400) {
   response.status(status).json({
@@ -73,21 +79,7 @@ function emptyProject(slug) {
       appearance: { label: "Appearance", options: [{ id: "default", label: "Default", code: "A1" }] },
     },
     variants: { keyOrder: ["appearance"], separator: "_" },
-    pages: [{
-      id: "page-1",
-      number: 1,
-      lines: [{
-        id: "line-1",
-        template: "{{c1.name}}",
-        fontId: "serif",
-        boxPt: { x: 64, y: 64, w: 500, h: 32 },
-        align: "left",
-        valign: "top",
-        sizePt: 24,
-        lineHeightPt: 28,
-        color: "#000000",
-      }],
-    }],
+    pages: [],
     artSource: {
       sourceFolder: "source/art/original",
       sourcePattern: "{variant}/{variant}/{page}.jpg",
@@ -184,34 +176,93 @@ app.get("/api/projects/:slug/file", (request, response) =>
   serveWorkspaceFile(request, response).catch((error) => jsonError(response, error, 404)),
 );
 
-app.post("/api/projects/:slug/upload", async (request, response) => {
+app.post("/api/projects/:slug/upload", upload.single("file"), async (request, response) => {
   try {
     const slug = validateSlug(request.params.slug);
-    const name = path.basename(String(request.body?.name ?? ""));
-    const data = request.body?.data;
-    const folder = request.body?.folder;
+    const file = request.file;
+    if (!file) throw new Error("Choose a file to upload.");
+    const name = path.basename(file.originalname);
+    if (!/^[a-zA-Z0-9._-]{1,120}$/.test(name)) throw new Error("Choose a file with a simple name.");
     const extension = path.extname(name).toLowerCase();
-    if (!name || !/^[a-zA-Z0-9._-]{1,120}$/.test(name) || ![".woff", ".woff2", ".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
+    if (![".woff", ".woff2", ".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
       throw new Error("Choose a supported font or image file.");
     }
-    if (typeof data !== "string" || data.length > 16 * 1024 * 1024) {
-      throw new Error("Uploaded file must be smaller than 12 MB.");
-    }
+    const folder = String(request.body.folder ?? "reference");
     const relativeFolder = folder === "fonts" ? "source/fonts" : "source/reference";
     const root = projectDirectory(slug);
     const destination = resolveInside(root, `${relativeFolder}/${name}`);
-    const bytes = Buffer.from(data, "base64");
-    if (!bytes.length || bytes.length > 12 * 1024 * 1024) {
-      throw new Error("Uploaded file must be smaller than 12 MB.");
-    }
     await mkdir(path.dirname(destination), { recursive: true });
-    const temporary = `${destination}.tmp`;
-    await writeFile(temporary, bytes);
-    await rename(temporary, destination);
+    await writeFile(destination, file.buffer);
     response.status(201).json({
       path: path.relative(root, destination).replaceAll("\\", "/"),
-      bytes: bytes.length,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
+      bytes: file.buffer.length,
+      sha256: createHash("sha256").update(file.buffer).digest("hex"),
+    });
+  } catch (error) {
+    jsonError(response, error);
+  }
+});
+
+app.post("/api/projects/:slug/cover-upload", upload.single("file"), async (request, response) => {
+  try {
+    const slug = validateSlug(request.params.slug);
+    const file = request.file;
+    if (!file) throw new Error("Choose a cover image.");
+    const metadata = await sharp(file.buffer).metadata();
+    if (!metadata.width || !metadata.height) throw new Error("The cover image is invalid.");
+    const root = projectDirectory(slug);
+    const project = await readProject(slug);
+    const relative = "source/art/original/covers/cover.webp";
+    const destination = resolveInside(root, relative);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await sharp(file.buffer).webp({ quality: 88 }).toFile(destination);
+    project.project.coverImage = "covers/cover.webp";
+    project.artSource.coverSource = "covers/cover.webp";
+    await saveProject(slug, project);
+    response.status(201).json({ path: relative, width: metadata.width, height: metadata.height });
+  } catch (error) {
+    jsonError(response, error);
+  }
+});
+
+app.post("/api/projects/:slug/page-upload", upload.single("file"), async (request, response) => {
+  try {
+    const slug = validateSlug(request.params.slug);
+    const file = request.file;
+    if (!file) throw new Error("Choose a page image.");
+    const variant = String(request.body.variant ?? "").trim();
+    const pageNumber = Number(request.body.page);
+    if (!/^[A-Za-z0-9_-]{1,32}$/.test(variant)) throw new Error("The page variant key is invalid.");
+    if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) throw new Error("The page number is invalid.");
+
+    const metadata = await sharp(file.buffer).metadata();
+    if (!metadata.width || !metadata.height) throw new Error("The page image is invalid.");
+    const project = await readProject(slug);
+    if (!project.artSource?.sourceFolder) project.artSource = { ...(project.artSource ?? {}), sourceFolder: "source/art/original" };
+    if (!project.artSource.sourcePattern) project.artSource.sourcePattern = "{variant}/{variant}/{page}.jpg";
+
+    const isFirstSizedImage = project.artSource?.canvasSizeSource !== "first-upload";
+    if (isFirstSizedImage) {
+      project.canvas.widthPx = metadata.width;
+      project.canvas.heightPx = metadata.height;
+      project.canvas.widthPt = 1280;
+      project.canvas.heightPt = Number(((1280 * metadata.height) / metadata.width).toFixed(3));
+      project.artSource.canvasSizeSource = "first-upload";
+    } else if (metadata.width !== project.canvas.widthPx || metadata.height !== project.canvas.heightPx) {
+      throw new Error(`Page size mismatch: every page must be ${project.canvas.widthPx} by ${project.canvas.heightPx}px.`);
+    }
+
+    const root = projectDirectory(slug);
+    const relative = `source/art/original/${variant}/${variant}/${pageNumber}.jpg`;
+    const destination = resolveInside(root, relative);
+    await mkdir(path.dirname(destination), { recursive: true });
+    await sharp(file.buffer).jpeg({ quality: 92 }).toFile(destination);
+    await saveProject(slug, project);
+    response.status(201).json({
+      path: relative,
+      width: metadata.width,
+      height: metadata.height,
+      canvas: project.canvas,
     });
   } catch (error) {
     jsonError(response, error);
@@ -336,10 +387,17 @@ app.post("/api/projects/:slug/publish", async (request, response) => {
   }
 });
 
-app.post("/api/projects/:slug/publish/firebase", async (_request, response) => {
+app.post("/api/projects/:slug/publish/firebase", async (request, response) => {
   try {
-    await publishBookPackage("", { adapter: "firebase" });
-    response.json({ published: true });
+    const project = await readProject(request.params.slug);
+    const packageName = path.basename(String(request.body?.packageName ?? ""));
+    const packageDirectory = resolveInside(
+      path.join(projectDirectory(project.project.slug), "exports"),
+      packageName,
+    );
+    await access(packageDirectory);
+    const result = await publishBookPackage(packageDirectory, { adapter: "firebase" });
+    response.json(result);
   } catch (error) {
     jsonError(response, error, 501);
   }
