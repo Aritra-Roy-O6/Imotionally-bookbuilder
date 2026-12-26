@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
@@ -54,6 +54,8 @@ function emptyProject(slug) {
       ageGroup: "Ages 3–7",
       theme: "Story",
       occasions: [],
+      isNew: false,
+      trending: false,
       formats: { softcover: { pricePaise: 0, enabled: true } },
       coverColors: [{ id: "default", label: "Default", color: "#ffffff" }],
       coverImage: "covers/cover.webp",
@@ -72,13 +74,18 @@ function emptyProject(slug) {
       id: "c1",
       label: "Child",
       gender: "child",
+      spectacled: false,
       nameField: { minLength: 2, maxLength: 30, pattern: "^[A-Za-z]+$", casing: "none" },
-      choices: ["appearance"],
+      choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
     }],
     choices: {
-      appearance: { label: "Appearance", options: [{ id: "default", label: "Default", code: "A1" }] },
+      hairColor: { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
+      skinColor: { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
+      hairstyles: { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] },
+      facialHair: { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] },
+      spectacles: { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] },
     },
-    variants: { keyOrder: ["appearance"], separator: "_" },
+    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
     pages: [],
     artSource: {
       sourceFolder: "source/art/original",
@@ -107,6 +114,21 @@ async function listProjects() {
     }
   }
   return projects.sort((a, b) => a.slug.localeCompare(b.slug));
+}
+
+async function seedDemoProjects() {
+  const saraDirectory = projectDirectory("sara-and-the-little-fairy");
+  try {
+    await stat(saraDirectory);
+  } catch (error) {
+    if (error.code !== "ENOENT") throw error;
+    try {
+      const sample = JSON.parse(await readFile(path.join(PROJECT_ROOT, "samples", "sara", "project.json"), "utf8"));
+      await createProject(sample);
+    } catch (seedError) {
+      if (seedError.code !== "ENOENT" && seedError.code !== "EEXIST") throw seedError;
+    }
+  }
 }
 
 async function serveWorkspaceFile(request, response) {
@@ -172,9 +194,41 @@ app.put("/api/projects/:slug", async (request, response) => {
   }
 });
 
+app.delete("/api/projects/:slug", async (request, response) => {
+  try {
+    const slug = validateSlug(request.params.slug);
+    await rm(projectDirectory(slug), { recursive: true, force: true });
+    response.json({ deleted: slug });
+  } catch (error) {
+    jsonError(response, error, 400);
+  }
+});
+
 app.get("/api/projects/:slug/file", (request, response) =>
   serveWorkspaceFile(request, response).catch((error) => jsonError(response, error, 404)),
 );
+
+app.get("/api/fonts", async (_request, response) => {
+  try {
+    const fontsDirectory = path.join(PROJECT_ROOT, "public", "fonts");
+    await mkdir(fontsDirectory, { recursive: true });
+    const entries = await readdir(fontsDirectory, { withFileTypes: true });
+    const fonts = entries
+      .filter((entry) => entry.isFile() && /\.(woff2?|ttf|otf)$/i.test(entry.name))
+      .map((entry, index) => {
+        const name = entry.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
+        const family = name || `Font ${index + 1}`;
+        return {
+          id: `public-font-${index + 1}`,
+          family,
+          file: `/public/fonts/${encodeURIComponent(entry.name)}`,
+        };
+      });
+    response.json(fonts);
+  } catch (error) {
+    jsonError(response, error, 500);
+  }
+});
 
 app.post("/api/projects/:slug/upload", upload.single("file"), async (request, response) => {
   try {
@@ -208,16 +262,22 @@ app.post("/api/projects/:slug/cover-upload", upload.single("file"), async (reque
     const slug = validateSlug(request.params.slug);
     const file = request.file;
     if (!file) throw new Error("Choose a cover image.");
+    const side = request.body.side === "back" ? "back" : "front";
     const metadata = await sharp(file.buffer).metadata();
     if (!metadata.width || !metadata.height) throw new Error("The cover image is invalid.");
     const root = projectDirectory(slug);
     const project = await readProject(slug);
-    const relative = "source/art/original/covers/cover.webp";
+    const relative = `source/art/original/covers/${side === "back" ? "back-" : ""}cover.webp`;
     const destination = resolveInside(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
     await sharp(file.buffer).webp({ quality: 88 }).toFile(destination);
-    project.project.coverImage = "covers/cover.webp";
-    project.artSource.coverSource = "covers/cover.webp";
+    if (side === "back") {
+      project.project.coverBackImage = "covers/back-cover.webp";
+      project.artSource.coverBackSource = "covers/back-cover.webp";
+    } else {
+      project.project.coverImage = "covers/cover.webp";
+      project.artSource.coverSource = "covers/cover.webp";
+    }
     await saveProject(slug, project);
     response.status(201).json({ path: relative, width: metadata.width, height: metadata.height });
   } catch (error) {
@@ -232,7 +292,7 @@ app.post("/api/projects/:slug/page-upload", upload.single("file"), async (reques
     if (!file) throw new Error("Choose a page image.");
     const variant = String(request.body.variant ?? "").trim();
     const pageNumber = Number(request.body.page);
-    if (!/^[A-Za-z0-9_-]{1,32}$/.test(variant)) throw new Error("The page variant key is invalid.");
+    if (!/^[A-Za-z0-9_-]{1,200}$/.test(variant)) throw new Error("The page variant key is invalid.");
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) throw new Error("The page number is invalid.");
 
     const metadata = await sharp(file.buffer).metadata();
@@ -416,6 +476,11 @@ app.post("/api/validate-package", async (request, response) => {
   }
 });
 
+app.use("/public", express.static(path.join(PROJECT_ROOT, "public"), {
+  dotfiles: "deny",
+  maxAge: 0,
+}));
+
 app.use(express.static(path.join(PROJECT_ROOT, "src", "web"), {
   dotfiles: "deny",
   index: "index.html",
@@ -426,6 +491,10 @@ app.use((error, _request, response, _next) => {
   jsonError(response, error, 500);
 });
 
-app.listen(port, "127.0.0.1", () => {
-  process.stdout.write(`Book Builder listening at http://127.0.0.1:${port}\n`);
-});
+seedDemoProjects()
+  .catch((error) => process.stderr.write(`Demo seed warning: ${error.message}\n`))
+  .finally(() => {
+    app.listen(port, "127.0.0.1", () => {
+      process.stdout.write(`Book Builder listening at http://127.0.0.1:${port}\n`);
+    });
+  });

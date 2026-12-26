@@ -22,6 +22,8 @@ export function createDefaultProject(slug) {
       occasions: [],
       recipients: [],
       featured: false,
+      isNew: false,
+      trending: false,
       published: false,
       formats: {
         softcover: { pricePaise: 0, enabled: true },
@@ -45,16 +47,18 @@ export function createDefaultProject(slug) {
       id: "c1",
       label: "Child",
       gender: "child",
+      spectacled: false,
       nameField: { minLength: 2, maxLength: 30, pattern: "^[A-Za-z]+$", casing: "none" },
-      choices: ["appearance"],
+      choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
     }],
     choices: {
-      appearance: {
-        label: "Appearance",
-        options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }],
-      },
+      hairColor: { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
+      skinColor: { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
+      hairstyles: { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] },
+      facialHair: { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] },
+      spectacles: { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] },
     },
-    variants: { keyOrder: ["appearance"], separator: "_" },
+    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
     pages: [],
     artSource: {
       sourceFolder: "source/art/original",
@@ -71,6 +75,7 @@ export function formToProject(existing, form) {
     id: character.id || `c${index + 1}`,
     label: character.label.trim(),
     gender: character.gender,
+    spectacled: character.spectacled === true,
     nameField: {
       minLength: 2,
       maxLength: Math.max(2, Number(character.maxNameLength) || 30),
@@ -91,21 +96,23 @@ export function formToProject(existing, form) {
             label: option.label.trim(),
             code: option.code || `${String.fromCharCode(65 + index)}${optionIndex + 1}`,
             swatch: option.swatch || undefined,
+            image: option.image || undefined,
           }))
         : [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }],
     };
   });
   if (!Object.keys(choices).length) {
-    choices.appearance = {
-      label: "Appearance",
-      options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }],
-    };
+    choices.hairColor = { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
+    choices.skinColor = { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
+    choices.hairstyles = { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] };
+    choices.facialHair = { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] };
+    choices.spectacles = { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] };
   }
-
   for (const character of characters) {
-    if (!character.choices.length) character.choices = [Object.keys(choices)[0]];
+    character.choices = Object.keys(choices);
   }
-  const keyOrder = [...new Set(characters.flatMap((character) => character.choices))];
+  const keyOrder = [...new Set(characters.flatMap((character) => character.choices))]
+    .filter((choiceId) => choiceId !== "spectacles" || characters.some((character) => character.spectacled));
   const formats = {};
   for (const format of ["softcover", "hardcover", "ebook"]) {
     const enabled = form.formats?.[format]?.enabled ?? false;
@@ -126,6 +133,8 @@ export function formToProject(existing, form) {
       description: form.description.trim(),
       ageGroup: form.ageGroup.trim(),
       theme: form.theme.trim(),
+      isNew: form.isNew,
+      trending: form.trending,
       occasions: form.occasions,
       recipients: form.recipients,
       formats,
@@ -135,6 +144,6 @@ export function formToProject(existing, form) {
     },
     characters,
     choices,
-    variants: { keyOrder: keyOrder.length ? keyOrder : ["appearance"], separator: "_" },
+    variants: { keyOrder: keyOrder.length ? keyOrder : ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
   };
 }

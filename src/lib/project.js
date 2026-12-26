@@ -91,14 +91,13 @@ export async function saveProject(slug, project) {
     await writeFile(backup, current, { flag: "wx" });
     const { readdir, stat } = await import("node:fs/promises");
     const backups = await readdir(path.join(directory, "backups"));
-    const sorted = await Promise.all(
-      backups
-        .map(async (name) => ({
-          name,
-          modified: (await stat(path.join(directory, "backups", name))).mtimeMs,
-        }))
-        .then((items) => items.sort((a, b) => b.modified - a.modified)),
+    const items = await Promise.all(
+      backups.map(async (name) => ({
+        name,
+        modified: (await stat(path.join(directory, "backups", name))).mtimeMs,
+      })),
     );
+    const sorted = items.sort((a, b) => b.modified - a.modified);
     await Promise.all(sorted.slice(10).map(({ name }) =>
       rm(path.join(directory, "backups", name), { force: true }),
     ));

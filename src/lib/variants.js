@@ -27,6 +27,15 @@ export function getVariants(manifest) {
 }
 
 export function getExpectedArtFiles(manifest) {
+  if (manifest.pages.some((page) => page.variantKey)) {
+    return manifest.pages.flatMap((page) => {
+      const keys = page.variantKey ? [page.variantKey] : getVariants(manifest).map(({ key }) => key);
+      return keys.flatMap((key) => [
+        `art/preview/${key}/${page.number}.webp`,
+        `art/print/${key}/${page.number}.jpg`,
+      ]);
+    });
+  }
   return getVariants(manifest).flatMap(({ key }) => [
     ...manifest.pages.flatMap((page) => [
       page.art.replaceAll("{variant}", key).replaceAll("{page}", String(page.number)),

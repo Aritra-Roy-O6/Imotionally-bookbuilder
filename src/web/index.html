@@ -32,6 +32,8 @@
             <label>Description <textarea id="bookDescription" required></textarea></label>
             <label>Age group <input id="bookAge" required></label>
             <label>Theme <input id="bookTheme" required></label>
+            <label class="check-label"><input id="bookIsNew" type="checkbox"> New</label>
+            <label class="check-label"><input id="bookTrending" type="checkbox"> Trending</label>
           </div>
           <fieldset>
             <legend>Occasions</legend>
@@ -44,7 +46,10 @@
           <div class="form-grid">
             <label>Target pages <input id="targetPages" type="number" min="1" value="10"></label>
             <p id="pageProgress" role="status"></p>
-            <label>Character count <input id="characterCount" type="number" min="1" value="1"></label>
+            <div class="character-count-control">
+              <label>Characters <input id="characterCount" type="number" min="0" value="0"></label>
+              <button id="addCharacter" type="button" class="add-inline" aria-label="Add character">+</button>
+            </div>
           </div>
           <div id="characters" class="card-list"></div>
           <fieldset>
@@ -53,13 +58,15 @@
           </fieldset>
           <fieldset>
             <legend>Cover</legend>
-            <label>Cover image <input id="coverImage" type="file" accept="image/*"></label>
+            <div class="cover-upload-grid">
+              <label>Front cover <input id="frontCoverImage" type="file" accept="image/*"></label>
+              <label>Back cover <input id="backCoverImage" type="file" accept="image/*"></label>
+            </div>
             <div id="coverColors"></div>
           </fieldset>
           <fieldset>
             <legend>Appearance options</legend>
             <div id="appearanceOptions"></div>
-            <button type="button" id="addAppearance">Add option</button>
           </fieldset>
           <div class="actions">
             <button type="button" id="saveDetails">Save details</button>
@@ -73,30 +80,54 @@
           <h2>Pages</h2>
           <button id="addPage">Add page</button>
         </div>
+        <div id="variantToolbar" class="toolbar variant-toolbar">
+          <label>Skin <select id="variantSkin"></select></label>
+          <label>Hair colour <select id="variantHair"></select></label>
+          <label>Hairstyle <select id="variantHairstyle"></select></label>
+          <label>Facial hair <select id="variantFacialHair"></select></label>
+          <div id="variantSpecs"></div>
+          <button id="saveVersion" type="button">Save version</button>
+          <button id="finalizeLayout" type="button">Finalize text</button>
+          <button id="repositionLayout" type="button">Reposition text</button>
+        </div>
         <div id="pageUploadPanel" class="card" hidden>
           <h3>Upload page image</h3>
-          <div id="variantUploads"></div>
+          <label>Page image <input id="pageImageInput" type="file" accept="image/*"></label>
           <button id="cancelPageUpload">Cancel</button>
         </div>
         <div id="editorPanel" hidden>
           <div class="toolbar">
             <label>Font <select id="textFont"></select></label>
-            <label>Size <input id="textSize" type="range" min="8" max="120"></label>
+            <label>Size (pt) <input id="textSize" type="number" min="1" max="120" step="1"></label>
             <label>Colour <input id="textColor" type="color"></label>
             <label>Alignment
               <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
             </label>
-            <div id="nameChips" class="chips"></div>
-            <button id="deleteText" type="button">Delete text</button>
+            <label>Sentence <textarea id="textSentence" rows="3"></textarea></label>
+            <label>Changable character
+              <select id="changableCharacter"></select>
+            </label>
+            <button id="markChangable" type="button">Make changable</button>
           </div>
           <div class="editor-grid">
             <div id="editorCanvas" role="application" aria-label="Page text editor"></div>
             <aside>
-              <label>Preview name <input id="sampleName" value="Ari"></label>
+              <div id="previewNames"></div>
+              <fieldset id="textCoordinates">
+                <legend>Text coordinates</legend>
+                <div class="coordinate-grid">
+                  <label>X <input id="textBoxX" type="number" min="0" step="1"></label>
+                  <label>Y <input id="textBoxY" type="number" min="0" step="1"></label>
+                  <label>Width <input id="textBoxW" type="number" min="1" step="1"></label>
+                  <label>Height <input id="textBoxH" type="number" min="1" step="1"></label>
+                  <label>Size <input id="textBoxSize" type="number" min="1" max="120" step="0.1"></label>
+                  <label>Line height <input id="textBoxLineHeight" type="number" min="1" step="0.1"></label>
+                  <label>Vertical align
+                    <select id="textBoxValign"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select>
+                  </label>
+                </div>
+              </fieldset>
               <p id="overflowWarning" role="status"></p>
-              <label>Font upload <input id="fontUpload" type="file" accept=".woff,.woff2,.ttf,.otf"></label>
-              <label>Font family <input id="fontFamily" value="Book Serif"></label>
-              <button id="uploadFont" type="button">Upload font</button>
             </aside>
           </div>
           <div class="actions">

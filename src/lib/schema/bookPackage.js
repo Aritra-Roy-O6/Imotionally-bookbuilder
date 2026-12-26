@@ -23,6 +23,7 @@ const choiceOption = z.object({
   label: z.string().min(1).max(120),
   code: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/),
   swatch: z.string().max(40).optional(),
+  image: relativePath.optional(),
 }).strict();
 
 const boxPt = z.object({
@@ -35,6 +36,10 @@ const boxPt = z.object({
 const textLine = z.object({
   id: z.string().min(1).max(80),
   template: z.string().max(2000),
+  changeableDefaults: z.array(z.object({
+    id: z.string().min(1).max(80),
+    defaultText: z.string().min(1).max(200),
+  }).strict()).optional(),
   fontId: z.string().min(1).max(80),
   boxPt,
   align: z.enum(["left", "center", "right"]),
@@ -57,6 +62,8 @@ export const BookPackageManifestSchema = z.object({
     occasions: z.array(z.string().min(1).max(80)),
     recipients: z.array(z.string().min(1).max(80)).optional(),
     featured: z.boolean().optional(),
+    isNew: z.boolean().optional(),
+    trending: z.boolean().optional(),
     published: z.boolean().optional(),
     formats: z.record(
       z.string().min(1),
@@ -71,8 +78,11 @@ export const BookPackageManifestSchema = z.object({
       id: z.string().min(1).max(80),
       label: z.string().min(1).max(80),
       color: z.string().regex(/^#[0-9a-f]{6}$/i),
+      frontImage: relativePath.optional(),
+      backImage: relativePath.optional(),
     }).strict()).min(1),
     coverImage: relativePath,
+    coverBackImage: relativePath.optional(),
     galleryImages: z.array(imageReference),
   }).strict(),
   canvas: z.object({
@@ -93,6 +103,7 @@ export const BookPackageManifestSchema = z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]*$/),
     label: z.string().min(1).max(80),
     gender: z.enum(["boy", "girl", "male", "female", "none", "both", "child", "adult"]),
+    spectacled: z.boolean().optional(),
     genderLabelStyle: z.enum(["child", "adult"]).optional(),
     nameField: z.object({
       minLength: z.number().int().positive(),
@@ -120,9 +131,12 @@ export const BookPackageManifestSchema = z.object({
   pages: z.array(z.object({
     id: z.string().min(1).max(80),
     number: z.number().int().positive(),
+    variantKey: z.string().max(200).optional(),
     storyText: z.string().max(10000).optional(),
     art: relativePath,
     printArt: relativePath,
+    artVariants: z.record(z.string().min(1), relativePath).optional(),
+    printArtVariants: z.record(z.string().min(1), relativePath).optional(),
     lines: z.array(textLine),
   }).strict()).min(1),
   build: z.object({

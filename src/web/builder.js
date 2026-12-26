@@ -18,6 +18,7 @@ async function openProject(slug) {
   projectRef.value = await request(`/api/projects/${encodeURIComponent(slug)}`);
   fillDetails(projectRef.value);
   updatePageProgress(projectRef.value);
+  editorApi?.renderVariantToolbar();
   showScreen("screenDetails");
   history.replaceState(null, "", `?project=${encodeURIComponent(slug)}`);
 }

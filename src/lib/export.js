@@ -15,6 +15,7 @@ import {
   resolveContainedFile,
 } from "./art.js";
 import { getVariants } from "./variants.js";
+import { normalizeVariantSourcePath } from "./pageVariants.js";
 import { projectDirectory, resolveSourceFolder } from "./project.js";
 import { publishPackage } from "./publisher.js";
 
@@ -42,9 +43,12 @@ function makeManifest(project, version, createdAt, contentHash) {
     pages: project.pages.map((page) => ({
       id: page.id,
       number: page.number,
+      variantKey: page.variantKey,
       storyText: page.storyText ?? "",
       art: "art/preview/{variant}/{page}.webp",
       printArt: "art/print/{variant}/{page}.jpg",
+      artVariants: page.artVariants,
+      printArtVariants: page.printArtVariants,
       lines: page.lines,
     })),
     build: {
@@ -88,6 +92,13 @@ async function writeCoverAssets(project, packageDirectory, sourceFolder) {
   const coverFile = await resolveContainedFile(sourceFolder, coverSource);
   const coverDestination = path.join(packageDirectory, "covers", "cover.webp");
   await generatePreview(project, coverFile, coverDestination);
+  let coverBackImage;
+  const coverBackSource = project.artSource?.coverBackSource;
+  if (coverBackSource) {
+    const backFile = await resolveContainedFile(sourceFolder, coverBackSource);
+    await generatePreview(project, backFile, path.join(packageDirectory, "covers", "back-cover.webp"));
+    coverBackImage = "covers/back-cover.webp";
+  }
 
   const galleryImages = [];
   for (const pageNumber of project.artSource?.galleryPageNumbers ?? []) {
@@ -108,7 +119,7 @@ async function writeCoverAssets(project, packageDirectory, sourceFolder) {
       alt: `Illustration from ${project.project.title}, page ${page.number}`,
     });
   }
-  return { coverImage: "covers/cover.webp", galleryImages };
+  return { coverImage: "covers/cover.webp", coverBackImage, galleryImages };
 }
 
 export async function exportBookPackage(project, { version } = {}) {
@@ -140,11 +151,22 @@ export async function exportBookPackage(project, { version } = {}) {
   await mkdir(packageDirectory, { recursive: false });
 
   try {
-    for (const { key } of variants) {
-      for (const page of project.pages) {
-        const sourceRelative = fillPattern(
-          project.artSource?.sourcePattern ?? "{variant}/{variant}/{page}.jpg",
-          { variant: key, page: page.number },
+    const savedVariantKeys = project.artSource?.savedVariants ?? [];
+    const pageVariantKeys = project.pages.map((page) => page.variantKey).filter(Boolean);
+    const exportKeys = [...new Set([...savedVariantKeys, ...pageVariantKeys])];
+    const exportVariants = exportKeys.length
+      ? exportKeys.map((key) => ({ key }))
+      : variants;
+    for (const { key } of exportVariants) {
+      const variantPages = project.pages.filter((page) =>
+        page.artVariants?.[key]
+        || (!page.artVariants && (!page.variantKey || page.variantKey === key)),
+      );
+      for (const page of variantPages) {
+        const sourceRelative = normalizeVariantSourcePath(
+          page.artVariants?.[key],
+          key,
+          page.number,
         );
         const source = await resolveContainedFile(sourceFolder, sourceRelative);
         const preview = path.join(
