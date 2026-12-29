@@ -9,6 +9,16 @@ import {
   resolveInside,
 } from "./project.js";
 
+const MAX_PREVIEW_LONG_EDGE = 2560;
+const PORTRAIT_PREVIEW_LONG_EDGE = 1024;
+const ASPECT_TOLERANCE = 0.001;
+
+async function orientedDimensions(bytes) {
+  const { info } = await sharp(bytes).rotate().toBuffer({ resolveWithObject: true });
+  if (!info.width || !info.height) throw new Error("The image is invalid.");
+  return { width: info.width, height: info.height };
+}
+
 function fillPattern(pattern, values) {
   return Object.entries(values).reduce(
     (result, [key, value]) => result.replaceAll(`{${key}}`, String(value)),
@@ -40,11 +50,10 @@ export async function scanProjectArt(project) {
       const relative = fillPattern(pattern, { variant: key, page: page.number });
       try {
         const file = await resolveContainedFile(sourceFolder, relative);
-        const metadata = await sharp(await import("node:fs/promises").then(({ readFile }) => readFile(file))).metadata();
+        const dimensions = await orientedDimensions(await readFile(file));
         const expectedAspect = project.canvas.widthPx / project.canvas.heightPx;
-        const aspectMatches =
-          metadata.width * project.canvas.heightPx ===
-          metadata.height * project.canvas.widthPx;
+        const actualAspect = dimensions.width / dimensions.height;
+        const aspectMatches = Math.abs(actualAspect - expectedAspect) <= ASPECT_TOLERANCE;
         return {
           variant: key,
           options,
@@ -52,16 +61,16 @@ export async function scanProjectArt(project) {
           page: page.number,
           source: relative,
           present: true,
-          width: metadata.width,
-          height: metadata.height,
+          width: dimensions.width,
+          height: dimensions.height,
           expectedWidth: project.canvas.widthPx,
           aspectMatches,
-          needsResize: metadata.width !== project.canvas.widthPx,
+          needsResize: dimensions.width !== project.canvas.widthPx,
           warning:
             !aspectMatches
               ? `Aspect ratio ${metadata.width}/${metadata.height} differs from canvas ${expectedAspect}.`
               : metadata.width !== project.canvas.widthPx
-                ? `Preview will be resized to ${project.canvas.widthPx}px wide.`
+                ? `Preview will be resized to ${project.canvas.widthPx} pixels wide.`
                 : "",
         };
       } catch (error) {
@@ -101,17 +110,17 @@ export async function getConfiguredFile(project, relative) {
 
 export async function generatePreview(project, sourceFile, destination) {
   await mkdir(path.dirname(destination), { recursive: true });
-  const input = await sharp(await import("node:fs/promises").then(({ readFile }) => readFile(sourceFile)));
-  const metadata = await input.metadata();
+  const bytes = await readFile(sourceFile);
+  const dimensions = await orientedDimensions(bytes);
+  const expectedAspect = project.canvas.widthPx / project.canvas.heightPx;
+  const actualAspect = dimensions.width / dimensions.height;
   if (
-    !metadata.width ||
-    !metadata.height ||
-    metadata.width * project.canvas.heightPx !==
-      metadata.height * project.canvas.widthPx
+    Math.abs(actualAspect - expectedAspect) > ASPECT_TOLERANCE
   ) {
     throw new Error(`Artwork aspect ratio does not match the configured canvas: ${sourceFile}`);
   }
-  await input
+  await sharp(bytes)
+    .rotate()
     .resize({
       width: project.canvas.widthPx,
       height: project.canvas.heightPx,
@@ -121,11 +130,27 @@ export async function generatePreview(project, sourceFile, destination) {
     .toFile(destination);
 }
 
+export async function generateCoverPreview(sourceFile, destination) {
+  await mkdir(path.dirname(destination), { recursive: true });
+  const bytes = await readFile(sourceFile);
+  await sharp(bytes)
+    .rotate()
+    .resize({
+      width: MAX_PREVIEW_LONG_EDGE,
+      height: MAX_PREVIEW_LONG_EDGE,
+      fit: "inside",
+      withoutEnlargement: true,
+    })
+    .webp({ quality: 88, effort: 5 })
+    .toFile(destination);
+}
+
 export async function generatePortraitPreview(sourceFile, destination) {
   await mkdir(path.dirname(destination), { recursive: true });
   const bytes = await readFile(sourceFile);
   await sharp(bytes)
-    .resize({ width: 1024, height: 1024, fit: "inside" })
+    .rotate()
+    .resize({ width: PORTRAIT_PREVIEW_LONG_EDGE, height: PORTRAIT_PREVIEW_LONG_EDGE, fit: "inside" })
     .webp({ quality: 88, effort: 5 })
     .toFile(destination);
 }
@@ -146,12 +171,14 @@ export async function compareImages(referenceFile, previewFile, canvas) {
   }
   const [reference, preview] = await Promise.all([
     sharp(referenceBytes)
+      .rotate()
       .resize(canvas.widthPx, canvas.heightPx, { fit: "fill" })
       .removeAlpha()
       .toColourspace("srgb")
       .raw()
       .toBuffer(),
     sharp(previewBytes)
+      .rotate()
       .resize(canvas.widthPx, canvas.heightPx, { fit: "fill" })
       .removeAlpha()
       .toColourspace("srgb")
@@ -218,4 +245,4 @@ export async function validateFontCoverage(file) {
   };
 }
 
-export { fillPattern, resolveContainedFile };
+export { fillPattern, orientedDimensions, resolveContainedFile };

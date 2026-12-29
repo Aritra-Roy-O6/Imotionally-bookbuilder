@@ -31,7 +31,7 @@ Open `http://127.0.0.1:4177`. Create a project or open an existing workspace pro
 
 ## Firebase publishing setup
 
-1. Create `.env.local` and load it in your shell before starting the builder.
+1. Create `.env.local`; `npm start` loads it automatically.
 2. Create a least-privileged Firebase service account and set `GOOGLE_APPLICATION_CREDENTIALS` to its absolute local JSON path. Never place this file in `src/web`, commit it, or send it to browser code.
 3. Set `FIREBASE_STORAGE_BUCKET`.
 4. Push the book from the builder UI.
@@ -48,10 +48,13 @@ books/{slug}/v{version}/manifest.json
 Print masters remain private below:
 
 ```text
-books/{slug}/v{version}/private/art/print/{variant}/{page}.jpg
+private/books/{slug}/v{version}/art/print/{variant}/{page}.jpg
+private/books/{slug}/v{version}/covers/print/{cover}.{ext}
 ```
 
-Firestore document `books/{slug}` contains the package `book` metadata plus `canvas`, `fonts`, `characters`, `choices`, `variants`, `pageCount`, `currentVersion`, `basePath`, `status`, and `published`.
+Firestore document `books/{slug}` contains package `book` metadata plus `canvas`, `fonts`, `characters`, `choices`, `variants`, `coverDimensions`, `pageCount`, `currentVersion`, `basePath`, `status`, and `published`.
+
+Firestore page documents `pages/{slug}_v{version}_{number}` contain `bookId`, `version`, `number`, `type`, `characterIds`, `storyText`, `lines`, and `variants`. Each `variants` entry contains `previewPath` and `printPath`.
 
 The storefront should read public assets from these paths and must not expose or read the private print paths.
 

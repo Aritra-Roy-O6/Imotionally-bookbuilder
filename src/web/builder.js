@@ -3,6 +3,7 @@ import { createDefaultProject, slugify } from "./form.js";
 import { bindBooks, renderBooks } from "./screens/books.js";
 import { bindDetails, fillDetails, updatePageProgress } from "./screens/details.js";
 import { bindEditor } from "./screens/editor.js";
+import { loadPublicFonts } from "./fonts.js";
 
 const projectRef = { value: null };
 let editorApi = null;
@@ -15,6 +16,8 @@ function showScreen(id) {
 }
 
 async function openProject(slug) {
+  projectRef.value = await request(`/api/projects/${encodeURIComponent(slug)}`);
+  await loadPublicFonts(projectRef.value);
   projectRef.value = await request(`/api/projects/${encodeURIComponent(slug)}`);
   fillDetails(projectRef.value);
   updatePageProgress(projectRef.value);
@@ -64,13 +67,17 @@ document.querySelector("#pushBook").addEventListener("click", async () => {
   const status = document.querySelector("#publishStatus");
   if (!projectRef.value) return;
   try {
-    const target = Number(projectRef.value.targetPageCount ?? document.querySelector("#targetPages").value);
+    let target = Number(projectRef.value.targetPageCount ?? document.querySelector("#targetPages").value);
+    const { saveDetails } = await import("./screens/details.js");
+    await saveDetails(projectRef, { status: (message) => status.textContent = message });
+    projectRef.value = await request(`/api/projects/${encodeURIComponent(projectRef.value.project.slug)}`);
+    target = Number(projectRef.value.targetPageCount);
     if (!projectRef.value.project.title?.trim()) throw new Error("Name: Enter a book name.");
     if (!projectRef.value.project.description?.trim()) throw new Error("Description: Enter a description.");
     if (!projectRef.value.project.ageGroup?.trim()) throw new Error("Age group: Enter an age group.");
     if (!projectRef.value.project.theme?.trim()) throw new Error("Theme: Enter a theme.");
-    if ((projectRef.value.pages?.length ?? 0) < target) {
-      throw new Error(`Pages: Add ${target - projectRef.value.pages.length} more page(s).`);
+    if ((projectRef.value.pages?.length ?? 0) !== target) {
+      throw new Error(`Page count: Expected exactly ${target} page(s), but found ${projectRef.value.pages?.length ?? 0}.`);
     }
     await request(`/api/projects/${encodeURIComponent(projectRef.value.project.slug)}`, {
       method: "PUT",

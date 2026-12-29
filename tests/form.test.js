@@ -29,7 +29,7 @@ describe("authoring form conversion", () => {
 
     expect(slugify("My Moon Book")).toBe("my-moon-book");
     expect(updated.project.formats.softcover.pricePaise).toBe(49900);
-    expect(updated.characters[0].nameField.maxLength).toBe(12);
+    expect(updated.characters[0].nameField.maxLength).toBe(10);
     expect(updated.variants.keyOrder).toContain("skin");
   });
 

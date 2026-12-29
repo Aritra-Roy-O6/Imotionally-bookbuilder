@@ -28,10 +28,11 @@
         </div>
         <form id="detailsForm" novalidate>
           <div class="form-grid">
-            <label>Name <input id="bookName" required></label>
-            <label>Description <textarea id="bookDescription" required></textarea></label>
-            <label>Age group <input id="bookAge" required></label>
-            <label>Theme <input id="bookTheme" required></label>
+            <label>Name <input id="bookName" required><span id="bookNameError" class="field-error"></span></label>
+            <label>Title template <input id="titleTemplate" required><span id="titleTemplateError" class="field-error"></span></label>
+            <label>Description <textarea id="bookDescription" required></textarea><span id="bookDescriptionError" class="field-error"></span></label>
+            <label>Age group <input id="bookAge" required><span id="bookAgeError" class="field-error"></span></label>
+            <label>Theme <input id="bookTheme" required><span id="bookThemeError" class="field-error"></span></label>
             <label class="check-label"><input id="bookIsNew" type="checkbox"> New</label>
             <label class="check-label"><input id="bookTrending" type="checkbox"> Trending</label>
           </div>
@@ -47,7 +48,7 @@
             <label>Target pages <input id="targetPages" type="number" min="1" value="10"></label>
             <p id="pageProgress" role="status"></p>
             <div class="character-count-control">
-              <label>Characters <input id="characterCount" type="number" min="0" value="0"></label>
+              <label>Characters <input id="characterCount" type="number" min="1" value="1"></label>
               <button id="addCharacter" type="button" class="add-inline" aria-label="Add character">+</button>
             </div>
           </div>
@@ -81,17 +82,15 @@
           <button id="addPage">Add page</button>
         </div>
         <div id="variantToolbar" class="toolbar variant-toolbar">
-          <label>Skin <select id="variantSkin"></select></label>
-          <label>Hair colour <select id="variantHair"></select></label>
-          <label>Hairstyle <select id="variantHairstyle"></select></label>
-          <label>Facial hair <select id="variantFacialHair"></select></label>
-          <div id="variantSpecs"></div>
-          <button id="saveVersion" type="button">Save version</button>
-          <button id="finalizeLayout" type="button">Finalize text</button>
-          <button id="repositionLayout" type="button">Reposition text</button>
+          <label>Variant <select id="variantSelect"></select></label>
+          <fieldset><legend>Characters on page</legend><div id="pageCharacters"></div></fieldset>
+          <div id="missingVariants" role="status"></div>
         </div>
         <div id="pageUploadPanel" class="card" hidden>
           <h3>Upload page image</h3>
+          <label>Page type <select id="newPageType"><option value="story">Story</option><option value="dedication">Dedication</option></select></label>
+          <fieldset><legend>Characters on page</legend><div id="newPageCharacters"></div></fieldset>
+          <label>Variant <select id="uploadVariant"></select></label>
           <label>Page image <input id="pageImageInput" type="file" accept="image/*"></label>
           <button id="cancelPageUpload">Cancel</button>
         </div>
@@ -103,36 +102,17 @@
             <label>Alignment
               <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
             </label>
-            <label>Sentence <textarea id="textSentence" rows="3"></textarea></label>
-            <label>Changable character
-              <select id="changableCharacter"></select>
-            </label>
-            <button id="markChangable" type="button">Make changable</button>
+            <label>Page type <select id="pageType"><option value="story">Story</option><option value="dedication">Dedication</option></select></label>
+            <button id="addTextBox" type="button">Add text box</button>
+            <button id="deleteTextBox" type="button">Delete text box</button>
+            <div id="insertNameButtons"></div>
           </div>
           <div class="editor-grid">
             <div id="editorCanvas" role="application" aria-label="Page text editor"></div>
-            <aside>
-              <div id="previewNames"></div>
-              <fieldset id="textCoordinates">
-                <legend>Text coordinates</legend>
-                <div class="coordinate-grid">
-                  <label>X <input id="textBoxX" type="number" min="0" step="1"></label>
-                  <label>Y <input id="textBoxY" type="number" min="0" step="1"></label>
-                  <label>Width <input id="textBoxW" type="number" min="1" step="1"></label>
-                  <label>Height <input id="textBoxH" type="number" min="1" step="1"></label>
-                  <label>Size <input id="textBoxSize" type="number" min="1" max="120" step="0.1"></label>
-                  <label>Line height <input id="textBoxLineHeight" type="number" min="1" step="0.1"></label>
-                  <label>Vertical align
-                    <select id="textBoxValign"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select>
-                  </label>
-                </div>
-              </fieldset>
-              <p id="overflowWarning" role="status"></p>
-            </aside>
+            <aside><p>Click the image to add a text box. Drag its handle to move; use its corner to resize. Type directly in a box.</p></aside>
           </div>
           <div class="actions">
             <button id="savePage" type="button">Save page</button>
-            <button id="nextPage" type="button" hidden>Add another page</button>
             <span id="pageStatus" role="status"></span>
           </div>
         </div>

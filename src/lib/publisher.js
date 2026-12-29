@@ -30,33 +30,48 @@ export async function publishFirebase(packageDir) {
 
   const manifest = JSON.parse(await readFile(path.join(packageDir, "manifest.json"), "utf8"));
   const { book, pages, build, canvas, fonts, characters, choices, variants } = manifest;
-  const base = `books/${book.slug}/v${build.version}`;
+  const db = getFirestore();
+  const bookRef = db.collection("books").doc(book.slug);
+  const currentSnapshot = await bookRef.get();
+  const currentVersion = Number(currentSnapshot.data()?.currentVersion) || 0;
+  const nextVersion = currentVersion + 1;
+  const base = `books/${book.slug}/v${nextVersion}`;
   const bucket = getStorage().bucket();
 
   for (const file of await listFiles(packageDir)) {
     if (file === "checksums.json" || file.startsWith("report/")) continue;
-    const prefix = file.startsWith("art/print/") ? `private/${base}` : base;
+    const privatePrint = file.startsWith("art/print/") || file.startsWith("covers/print/");
+    const prefix = privatePrint ? `private/${base}` : base;
     await bucket.upload(path.join(packageDir, file), { destination: `${prefix}/${file}` });
   }
 
-  const db = getFirestore();
-  const batch = db.batch();
-  batch.set(db.collection("books").doc(book.slug), {
-    ...book, canvas, fonts, characters, choices, variants,
-    pageCount: pages.length, currentVersion: build.version, basePath: base,
-    status: "published", published: true, updatedAt: FieldValue.serverTimestamp(),
-  });
-  for (const page of pages) {
+  const pageWrites = pages.map((page) => {
     const fill = (key, ext) => `${key}/${page.number}.${ext}`;
-    batch.set(db.collection("pages").doc(`${book.slug}_v${build.version}_${page.number}`), {
-      bookId: book.slug, version: build.version, number: page.number,
+    return {
+      ref: db.collection("pages").doc(`${book.slug}_v${nextVersion}_${page.number}`),
+      data: {
+      bookId: book.slug, version: nextVersion, number: page.number,
+      type: page.type ?? "story", characterIds: page.characterIds ?? [],
       storyText: page.storyText ?? "", lines: page.lines,
-      variants: Object.fromEntries(getVariants(manifest).map(({ key }) => [key, {
+      variants: Object.fromEntries(getVariants(manifest, page).map(({ key }) => [key, {
         previewPath: `${base}/art/preview/${fill(key, "webp")}`,
         printPath: `private/${base}/art/print/${fill(key, "jpg")}`,
       }])),
-    });
+      },
+    };
+  });
+  for (let index = 0; index < pageWrites.length; index += 500) {
+    const batch = db.batch();
+    for (const write of pageWrites.slice(index, index + 500)) {
+      batch.set(write.ref, write.data);
+    }
+    await batch.commit();
   }
-  await batch.commit();
-  return { adapter: "firebase", slug: book.slug, version: build.version };
+  await bookRef.set({
+    ...book, canvas, fonts, characters, choices, variants,
+    coverDimensions: book.coverDimensions,
+    pageCount: pages.length, currentVersion: nextVersion, basePath: base,
+    status: "published", published: true, updatedAt: FieldValue.serverTimestamp(),
+  });
+  return { adapter: "firebase", slug: book.slug, version: nextVersion };
 }

@@ -24,6 +24,11 @@ const choiceOption = z.object({
   code: z.string().regex(/^[A-Za-z0-9_-]{1,32}$/),
   swatch: z.string().max(40).optional(),
   image: relativePath.optional(),
+  imagePrint: relativePath.optional(),
+  imageDimensions: z.object({
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }).strict().optional(),
 }).strict();
 
 const boxPt = z.object({
@@ -80,9 +85,19 @@ export const BookPackageManifestSchema = z.object({
       color: z.string().regex(/^#[0-9a-f]{6}$/i),
       frontImage: relativePath.optional(),
       backImage: relativePath.optional(),
+      frontPrint: relativePath.optional(),
+      backPrint: relativePath.optional(),
+      frontDimensions: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict().optional(),
+      backDimensions: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict().optional(),
     }).strict()).min(1),
     coverImage: relativePath,
     coverBackImage: relativePath.optional(),
+    coverPrint: relativePath.optional(),
+    coverBackPrint: relativePath.optional(),
+    coverDimensions: z.object({
+      front: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict().optional(),
+      back: z.object({ width: z.number().int().positive(), height: z.number().int().positive() }).strict().optional(),
+    }).strict().optional(),
     galleryImages: z.array(imageReference),
   }).strict(),
   canvas: z.object({
@@ -132,6 +147,8 @@ export const BookPackageManifestSchema = z.object({
     id: z.string().min(1).max(80),
     number: z.number().int().positive(),
     variantKey: z.string().max(200).optional(),
+    type: z.enum(["story", "dedication"]).optional(),
+    characterIds: z.array(z.string().min(1).max(80)).optional(),
     storyText: z.string().max(10000).optional(),
     art: relativePath,
     printArt: relativePath,

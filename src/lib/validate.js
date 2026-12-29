@@ -5,6 +5,9 @@ import sharp from "sharp";
 import { BookPackageManifestSchema } from "./schema/bookPackage.js";
 import { getExpectedArtFiles, getVariants } from "./variants.js";
 
+const ASPECT_TOLERANCE = 0.001;
+const MAX_PREVIEW_LONG_EDGE = 2560;
+
 function addIssue(issues, severity, pathName, message) {
   issues.push({ severity, path: pathName, message });
 }
@@ -66,7 +69,7 @@ function validateSemantics(manifest, issues) {
       addIssue(issues, "error", `characters.${character.id}.nameField`, "Maximum name length must be at least the minimum.");
     }
     try {
-      new RegExp(character.nameField.pattern);
+      new RegExp(character.nameField.pattern, "u");
     } catch {
       addIssue(issues, "error", `characters.${character.id}.nameField.pattern`, "Name pattern is not a valid regular expression.");
     }
@@ -97,6 +100,15 @@ function validateSemantics(manifest, issues) {
 
   const tokenPattern = /\{\{([a-z][a-z0-9_-]*)\.name\}\}/g;
   manifest.pages.forEach((page, pageIndex) => {
+    const pageCharacters = page.characterIds ?? [];
+    pageCharacters.forEach((characterId) => {
+      if (!characterIds.has(characterId)) {
+        addIssue(issues, "error", `pages[${pageIndex}].characterIds`, `Unknown character "${characterId}".`);
+      }
+    });
+    if (page.type === "dedication" && page.lines.length) {
+      addIssue(issues, "error", `pages[${pageIndex}].lines`, "Dedication pages must not contain text boxes.");
+    }
     const lines = page.lines;
     uniqueness(lines, (line) => line.id, "line ID", issues, `pages[${pageIndex}].lines`);
     lines.forEach((line, lineIndex) => {
@@ -122,6 +134,50 @@ function validateSemantics(manifest, issues) {
   } catch (error) {
     addIssue(issues, "error", "variants", error.message);
   }
+
+}
+
+export function validatePush(project) {
+  const target = Number(project.targetPageCount);
+  if (!Number.isSafeInteger(target) || target < 1) {
+    throw new Error("Page count: Enter a positive target page count.");
+  }
+  if ((project.pages?.length ?? 0) !== target) {
+    throw new Error(`Page count: Expected exactly ${target} page(s), but found ${project.pages?.length ?? 0}.`);
+  }
+  for (const page of project.pages ?? []) {
+    const variants = getVariants(project, page);
+    const missing = variants.filter(({ key }) => !page.artVariants?.[key]);
+    if (missing.length) {
+      throw new Error(`Page ${page.number}: Missing variants: ${missing.map(({ key }) => key).join(", ")}.`);
+    }
+  }
+}
+
+export function validatePage(project, pageId) {
+  const page = project.pages?.find((item) => item.id === pageId);
+  if (!page) throw new Error("Page not found.");
+  const issues = [];
+  if (page.type === "dedication" && page.lines?.length) {
+    issues.push({ severity: "error", path: "lines", message: "Dedication pages must not contain text boxes." });
+  }
+  const fontIds = new Set((project.fonts ?? []).map(({ id }) => id));
+  for (const line of page.lines ?? []) {
+    if (!fontIds.has(line.fontId)) {
+      issues.push({ severity: "error", path: `lines.${line.id}.fontId`, message: `Unknown font "${line.fontId}".` });
+    }
+    const right = line.boxPt.x + line.boxPt.w;
+    const bottom = line.boxPt.y + line.boxPt.h;
+    if (right > project.canvas.widthPt || bottom > project.canvas.heightPt) {
+      issues.push({ severity: "error", path: `lines.${line.id}.boxPt`, message: "Text box falls outside the canvas." });
+    }
+  }
+  const variants = getVariants(project, page);
+  const missing = variants.filter(({ key }) => !page.artVariants?.[key]);
+  if (missing.length) {
+    issues.push({ severity: "error", path: "artVariants", message: `Missing variants: ${missing.map(({ key }) => key).join(", ")}.` });
+  }
+  return issues;
 }
 
 async function validateFiles(packageDir, manifest, issues) {
@@ -130,8 +186,14 @@ async function validateFiles(packageDir, manifest, issues) {
     manifest.book.coverImage,
     ...manifest.book.galleryImages.map(({ src }) => src),
     ...manifest.fonts.flatMap((font) => [font.web, font.print].filter(Boolean)),
+    manifest.book.coverPrint,
+    manifest.book.coverBackPrint,
+    ...manifest.book.coverColors.flatMap((color) => [color.frontPrint, color.backPrint].filter(Boolean)),
+    ...Object.values(manifest.choices).flatMap((choice) =>
+      choice.options.flatMap((option) => [option.imagePrint].filter(Boolean)),
+    ),
     ...getExpectedArtFiles(manifest),
-  ]);
+  ].filter(Boolean));
   const allFiles = await listFiles(packageDir);
   const fileSet = new Set(allFiles);
   requiredFiles.forEach((file) => {
@@ -140,10 +202,7 @@ async function validateFiles(packageDir, manifest, issues) {
     }
   });
 
-  const expectedAspect = manifest.canvas.widthPx / manifest.canvas.heightPx;
   for (const relative of [
-    manifest.book.coverImage,
-    ...manifest.book.galleryImages.map(({ src }) => src),
     ...getExpectedArtFiles(manifest).filter((file) => file.startsWith("art/preview/")),
   ]) {
     if (!fileSet.has(relative)) continue;
@@ -153,12 +212,33 @@ async function validateFiles(packageDir, manifest, issues) {
       if (metadata.width !== manifest.canvas.widthPx) {
         addIssue(issues, "error", relative, `Image width must be exactly ${manifest.canvas.widthPx}px.`);
       }
-      if (
-        !metadata.width ||
-        !metadata.height ||
-        metadata.width * manifest.canvas.heightPx !== metadata.height * manifest.canvas.widthPx
-      ) {
+      const actualAspect = metadata.width / metadata.height;
+      const expectedAspect = manifest.canvas.widthPx / manifest.canvas.heightPx;
+      if (!metadata.width || !metadata.height || Math.abs(actualAspect - expectedAspect) > ASPECT_TOLERANCE) {
         addIssue(issues, "error", relative, "Image aspect ratio must match the package canvas.");
+      }
+
+      for (const [side, relative, dimensions] of [
+        ["front", manifest.book.coverImage, manifest.book.coverDimensions?.front],
+        ["back", manifest.book.coverBackImage, manifest.book.coverDimensions?.back],
+      ]) {
+        if (!relative || !fileSet.has(relative)) continue;
+        try {
+          const metadata = await sharp(await readFile(await resolvePackageFile(packageDir, relative))).metadata();
+          const longEdge = Math.max(metadata.width, metadata.height);
+          if (longEdge > MAX_PREVIEW_LONG_EDGE) {
+            addIssue(issues, "error", relative, "Cover preview long edge must be at most 2560 pixels.");
+          }
+          if (dimensions) {
+            const sourceAspect = dimensions.width / dimensions.height;
+            const previewAspect = metadata.width / metadata.height;
+            if (Math.abs(sourceAspect - previewAspect) > ASPECT_TOLERANCE) {
+              addIssue(issues, "error", relative, "Cover preview aspect ratio does not match its stored dimensions.");
+            }
+          }
+        } catch (error) {
+          addIssue(issues, "error", relative, `Cover preview could not be validated: ${error.message}`);
+        }
       }
     } catch (error) {
       addIssue(issues, "error", relative, `Image could not be validated: ${error.message}`);

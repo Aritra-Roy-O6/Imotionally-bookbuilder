@@ -1,51 +1,67 @@
-export function getVariants(manifest) {
+export function getVariants(manifest, page) {
   if (!/^[A-Za-z0-9_-]{1,8}$/.test(manifest.variants.separator)) {
     throw new Error("Variant separator contains unsupported path characters.");
   }
   const { choices } = manifest;
-  return manifest.variants.keyOrder.reduce(
-    (variants, choiceId) => {
-      const choice = choices[choiceId];
-      if (!choice) throw new Error(`Unknown variant choice "${choiceId}".`);
-      if (choice.options.some(({ code }) => !/^[A-Za-z0-9_-]{1,32}$/.test(code))) {
-        throw new Error(`Variant choice "${choiceId}" contains an unsafe option code.`);
+  const characters = manifest.characters ?? [];
+  const requestedIds = Array.isArray(page?.characterIds)
+    ? page.characterIds
+    : characters.map(({ id }) => id);
+  const selectedCharacters = requestedIds
+    .map((id) => characters.find((character) => character.id === id))
+    .filter(Boolean);
+  const multipleCharacters = selectedCharacters.length > 1;
+  const slots = [];
+
+  for (const choiceId of manifest.variants.keyOrder) {
+    const choice = choices[choiceId];
+    if (!choice) throw new Error(`Unknown variant choice "${choiceId}".`);
+    if (choice.options.some(({ code }) => !/^[A-Za-z0-9_-]{1,32}$/.test(code))) {
+      throw new Error(`Variant choice "${choiceId}" contains an unsafe option code.`);
+    }
+    const owners = selectedCharacters.filter((character) =>
+      character.choices?.includes(choiceId),
+    );
+    if (owners.length) {
+      for (const owner of owners) {
+        slots.push({ choiceId, characterId: owner.id, choice });
       }
-      return variants.flatMap((parts) =>
-        choice.options.map((option) => [...parts, option]),
-      );
-    },
+    } else if (!characters.length) {
+      slots.push({ choiceId, characterId: "", choice });
+    }
+  }
+
+  if (!slots.length) return [{ key: "default", options: {} }];
+  const combinations = slots.reduce(
+    (rows, slot) =>
+      rows.flatMap((parts) =>
+        slot.choice.options.map((option) => [...parts, { ...slot, option }]),
+      ),
     [[]],
-  ).map((options) => ({
-    key: options.map(({ code }) => code).join(manifest.variants.separator),
-    options: Object.fromEntries(
-      manifest.variants.keyOrder.map((choiceId, index) => [
-        choiceId,
-        options[index],
-      ]),
-    ),
+  );
+  return combinations.map((parts) => ({
+    key: parts.map(({ characterId, option }) =>
+      multipleCharacters && characterId
+        ? `${characterId}-${option.code}`
+        : option.code,
+    ).join(manifest.variants.separator),
+    options: Object.fromEntries(parts.map(({ choiceId, characterId, option }) => [
+      multipleCharacters && characterId
+        ? `${characterId}.${choiceId}`
+        : choiceId,
+      option,
+    ])),
   }));
 }
 
 export function getExpectedArtFiles(manifest) {
-  if (manifest.pages.some((page) => page.variantKey)) {
-    return manifest.pages.flatMap((page) => {
-      const keys = page.variantKey ? [page.variantKey] : getVariants(manifest).map(({ key }) => key);
-      return keys.flatMap((key) => [
-        `art/preview/${key}/${page.number}.webp`,
-        `art/print/${key}/${page.number}.jpg`,
-      ]);
-    });
-  }
-  return getVariants(manifest).flatMap(({ key }) => [
-    ...manifest.pages.flatMap((page) => [
-      page.art.replaceAll("{variant}", key).replaceAll("{page}", String(page.number)),
-      page.printArt.replaceAll("{variant}", key).replaceAll("{page}", String(page.number)),
-    ]),
-    ...(manifest.portraitArt
-      ? [
-          manifest.portraitArt.preview.replaceAll("{variant}", key),
-          manifest.portraitArt.print.replaceAll("{variant}", key),
-        ]
-      : []),
-  ]);
+  return manifest.pages.flatMap((page) => {
+    const keys = page.variantKey
+      ? [page.variantKey]
+      : getVariants(manifest, page).map(({ key }) => key);
+    return keys.flatMap((key) => [
+      `art/preview/${key}/${page.number}.webp`,
+      `art/print/${key}/${page.number}.jpg`,
+    ]);
+  });
 }

@@ -24,17 +24,19 @@ import {
   validateFontCoverage,
 } from "../lib/art.js";
 import { exportBookPackage, publishBookPackage } from "../lib/export.js";
-import { validateBookPackage } from "../lib/validate.js";
+import { validateBookPackage, validatePage } from "../lib/validate.js";
 import { getVariants } from "../lib/variants.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4177);
+const MAX_PREVIEW_LONG_EDGE = 2560;
+const PT_REFERENCE_LONG_EDGE = 1280;
 app.disable("x-powered-by");
 app.use("/lib", express.static(path.join(PROJECT_ROOT, "src", "lib")));
 app.use(express.json({ limit: "20mb" }));
 const upload = multer({
   storage: multer.memoryStorage(),
-  limits: { fileSize: 12 * 1024 * 1024, files: 10 },
+  limits: { fileSize: 50 * 1024 * 1024, files: 10 },
 });
 
 function jsonError(response, error, status = 400) {
@@ -43,9 +45,26 @@ function jsonError(response, error, status = 400) {
   });
 }
 
+async function orientedDimensions(bytes) {
+  const { info } = await sharp(bytes).rotate().toBuffer({ resolveWithObject: true });
+  if (!info.width || !info.height) throw new Error("The image is invalid.");
+  return { width: info.width, height: info.height };
+}
+
+function scaleCanvasDimensions(width, height) {
+  const longEdge = Math.max(width, height);
+  if (longEdge <= MAX_PREVIEW_LONG_EDGE) return { width, height };
+  const scale = MAX_PREVIEW_LONG_EDGE / longEdge;
+  return {
+    width: Math.round(width * scale),
+    height: Math.round(height * scale),
+  };
+}
+
 function emptyProject(slug) {
   return {
     schemaVersion: 1,
+    targetPageCount: 10,
     project: {
       id: `book-${slug}`,
       slug,
@@ -70,13 +89,13 @@ function emptyProject(slug) {
       heightPt: 640,
       safeMarginPt: 32,
     },
-    fonts: [{ id: "serif", family: "serif", web: null, print: null }],
+    fonts: [],
     characters: [{
       id: "c1",
       label: "Child",
       gender: "child",
       spectacled: false,
-      nameField: { minLength: 2, maxLength: 30, pattern: "^[A-Za-z]+$", casing: "none" },
+      nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
       choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
     }],
     choices: {
@@ -199,17 +218,26 @@ app.get("/api/fonts", async (_request, response) => {
     const fontsDirectory = path.join(PROJECT_ROOT, "public", "fonts");
     await mkdir(fontsDirectory, { recursive: true });
     const entries = await readdir(fontsDirectory, { withFileTypes: true });
-    const fonts = entries
-      .filter((entry) => entry.isFile() && /\.(woff2?|ttf|otf)$/i.test(entry.name))
-      .map((entry, index) => {
-        const name = entry.name.replace(/\.[^.]+$/, "").replace(/[-_]+/g, " ").trim();
-        const family = name || `Font ${index + 1}`;
-        return {
-          id: `public-font-${index + 1}`,
-          family,
-          file: `/public/fonts/${encodeURIComponent(entry.name)}`,
-        };
-      });
+    const grouped = new Map();
+    for (const entry of entries.filter((entry) => entry.isFile() && /\.(woff2?|ttf|otf)$/i.test(entry.name))) {
+      const stem = entry.name.replace(/\.[^.]+$/, "");
+      const id = stem.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+      if (!id) continue;
+      const family = stem.replace(/[-_]+/g, " ").trim();
+      const file = `/public/fonts/${encodeURIComponent(entry.name)}`;
+      const value = grouped.get(id) ?? { id, family, web: null, print: null, file };
+      if (/\.woff2?$/.test(entry.name)) value.web = file;
+      else value.print = file;
+      if (!value.file || /\.woff2?$/.test(entry.name)) value.file = file;
+      grouped.set(id, value);
+    }
+    const fonts = [...grouped.values()].map((entry) => ({
+      id: entry.id,
+      family: entry.family,
+      web: (entry.web ?? entry.print)?.replace(/^\/public\//, "public/") ?? null,
+      print: (entry.print ?? entry.web)?.replace(/^\/public\//, "public/") ?? null,
+      file: entry.file,
+    }));
     response.json(fonts);
   } catch (error) {
     jsonError(response, error, 500);
@@ -221,9 +249,11 @@ app.post("/api/projects/:slug/upload", upload.single("file"), async (request, re
     const slug = validateSlug(request.params.slug);
     const file = request.file;
     if (!file) throw new Error("Choose a file to upload.");
-    const name = path.basename(file.originalname);
+    const original = path.basename(file.originalname);
+    const extension = path.extname(original).toLowerCase();
+    const base = path.basename(original, extension).replace(/[^a-zA-Z0-9_-]+/g, "-").replace(/^-|-$/g, "") || "file";
+    const name = `${base}-${Date.now().toString(36)}-${Math.random().toString(16).slice(2, 8)}${extension}`;
     if (!/^[a-zA-Z0-9._-]{1,120}$/.test(name)) throw new Error("Choose a file with a simple name.");
-    const extension = path.extname(name).toLowerCase();
     if (![".woff", ".woff2", ".ttf", ".otf", ".png", ".jpg", ".jpeg", ".webp"].includes(extension)) {
       throw new Error("Choose a supported font or image file.");
     }
@@ -233,8 +263,12 @@ app.post("/api/projects/:slug/upload", upload.single("file"), async (request, re
     const destination = resolveInside(root, `${relativeFolder}/${name}`);
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, file.buffer);
+    const dimensions = [".png", ".jpg", ".jpeg", ".webp"].includes(extension)
+      ? await orientedDimensions(file.buffer)
+      : null;
     response.status(201).json({
       path: path.relative(root, destination).replaceAll("\\", "/"),
+      dimensions,
       bytes: file.buffer.length,
       sha256: createHash("sha256").update(file.buffer).digest("hex"),
     });
@@ -249,23 +283,27 @@ app.post("/api/projects/:slug/cover-upload", upload.single("file"), async (reque
     const file = request.file;
     if (!file) throw new Error("Choose a cover image.");
     const side = request.body.side === "back" ? "back" : "front";
-    const metadata = await sharp(file.buffer).metadata();
-    if (!metadata.width || !metadata.height) throw new Error("The cover image is invalid.");
+    const dimensions = await orientedDimensions(file.buffer);
     const root = projectDirectory(slug);
     const project = await readProject(slug);
-    const relative = `source/art/original/covers/${side === "back" ? "back-" : ""}cover.webp`;
+    const extension = path.extname(file.originalname).toLowerCase() || ".jpg";
+    const relative = `source/art/original/covers/${side === "back" ? "back-" : ""}cover${extension}`;
     const destination = resolveInside(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
-    await sharp(file.buffer).webp({ quality: 88 }).toFile(destination);
+    await writeFile(destination, file.buffer);
     if (side === "back") {
       project.project.coverBackImage = "covers/back-cover.webp";
-      project.artSource.coverBackSource = "covers/back-cover.webp";
+      project.artSource.coverBackSource = relative;
+      project.coverDimensions ??= {};
+      project.coverDimensions.back = dimensions;
     } else {
       project.project.coverImage = "covers/cover.webp";
-      project.artSource.coverSource = "covers/cover.webp";
+      project.artSource.coverSource = relative;
+      project.coverDimensions ??= {};
+      project.coverDimensions.front = dimensions;
     }
     await saveProject(slug, project);
-    response.status(201).json({ path: relative, width: metadata.width, height: metadata.height });
+    response.status(201).json({ path: relative, ...dimensions });
   } catch (error) {
     jsonError(response, error);
   }
@@ -281,33 +319,37 @@ app.post("/api/projects/:slug/page-upload", upload.single("file"), async (reques
     if (!/^[A-Za-z0-9_-]{1,200}$/.test(variant)) throw new Error("The page variant key is invalid.");
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) throw new Error("The page number is invalid.");
 
-    const metadata = await sharp(file.buffer).metadata();
-    if (!metadata.width || !metadata.height) throw new Error("The page image is invalid.");
+    const dimensions = await orientedDimensions(file.buffer);
     const project = await readProject(slug);
     if (!project.artSource?.sourceFolder) project.artSource = { ...(project.artSource ?? {}), sourceFolder: "source/art/original" };
     if (!project.artSource.sourcePattern) project.artSource.sourcePattern = "{variant}/{variant}/{page}.jpg";
 
     const isFirstSizedImage = project.artSource?.canvasSizeSource !== "first-upload";
     if (isFirstSizedImage) {
-      project.canvas.widthPx = metadata.width;
-      project.canvas.heightPx = metadata.height;
-      project.canvas.widthPt = 1280;
-      project.canvas.heightPt = Number(((1280 * metadata.height) / metadata.width).toFixed(3));
+      const scaled = scaleCanvasDimensions(dimensions.width, dimensions.height);
+      project.canvas.widthPx = scaled.width;
+      project.canvas.heightPx = scaled.height;
+      project.canvas.widthPt = PT_REFERENCE_LONG_EDGE;
+      project.canvas.heightPt = Number(((PT_REFERENCE_LONG_EDGE * scaled.height) / scaled.width).toFixed(3));
+      project.artSource.sourceDimensions = dimensions;
       project.artSource.canvasSizeSource = "first-upload";
-    } else if (metadata.width !== project.canvas.widthPx || metadata.height !== project.canvas.heightPx) {
-      throw new Error(`Page size mismatch: every page must be ${project.canvas.widthPx} by ${project.canvas.heightPx}px.`);
+    } else if (
+      dimensions.width !== project.artSource.sourceDimensions?.width ||
+      dimensions.height !== project.artSource.sourceDimensions?.height
+    ) {
+      throw new Error(`Page size mismatch: every page must match the first source dimensions ${project.artSource.sourceDimensions?.width} by ${project.artSource.sourceDimensions?.height}.`);
     }
 
     const root = projectDirectory(slug);
-    const relative = `source/art/original/${variant}/${variant}/${pageNumber}.jpg`;
+    const extension = path.extname(file.originalname).toLowerCase() || ".jpg";
+    const relative = `source/art/original/${variant}/${variant}/${pageNumber}${extension}`;
     const destination = resolveInside(root, relative);
     await mkdir(path.dirname(destination), { recursive: true });
-    await sharp(file.buffer).jpeg({ quality: 92 }).toFile(destination);
+    await writeFile(destination, file.buffer);
     await saveProject(slug, project);
     response.status(201).json({
       path: relative,
-      width: metadata.width,
-      height: metadata.height,
+      ...dimensions,
       canvas: project.canvas,
     });
   } catch (error) {
@@ -414,6 +456,15 @@ app.post("/api/projects/:slug/validate", async (request, response) => {
     if (packageDirectory) {
       await rm(packageDirectory, { recursive: true, force: true });
     }
+  }
+});
+
+app.post("/api/projects/:slug/validate-page", async (request, response) => {
+  try {
+    const project = await readProject(request.params.slug);
+    response.json({ issues: validatePage(project, request.body?.pageId) });
+  } catch (error) {
+    jsonError(response, error);
   }
 });
 

@@ -63,6 +63,11 @@ fieldset { border: 0.08rem solid var(--border); margin: 1rem 0; }
 }
 .check-label { display: flex; align-items: center; gap: 0.5rem; }
 .check-label input { width: 1.1rem; min-width: 1.1rem; height: 1.1rem; min-height: 1.1rem; }
+.field-error { color: #b00020; font-size: 0.82rem; min-height: 1em; }
+#missingVariants { display: grid; gap: 0.35rem; font-size: 0.85rem; }
+#pageCharacters, #newPageCharacters { display: flex; flex-wrap: wrap; gap: 0.75rem; }
+#pageCharacters label, #newPageCharacters label { display: flex; align-items: center; gap: 0.35rem; }
+#insertNameButtons { display: flex; flex-wrap: wrap; gap: 0.5rem; }
 .format-enabled { width: 1.1rem; min-width: 1.1rem; height: 1.1rem; min-height: 1.1rem; }
 .character-count-control { display: flex; align-items: flex-end; gap: 0.5rem; }
 .character-count-control label { flex: 1; }
@@ -91,8 +96,9 @@ fieldset { border: 0.08rem solid var(--border); margin: 1rem 0; }
 .toolbar label:has(#textSentence) { flex: 1 1 24rem; }
 #editorCanvas { position: relative; container-type: inline-size; width: 100%; overflow: hidden; border: 0.08rem solid var(--border); background: #eee; }
 #editorCanvas img { display: block; width: 100%; pointer-events: none; }
-.text-box { position: absolute; border: 0.08rem solid var(--primary); cursor: move; white-space: pre-wrap; overflow: hidden; }
+.text-box { position: absolute; border: 0.08rem solid var(--primary); cursor: text; white-space: pre-wrap; overflow: hidden; }
 .text-box.selected { outline: 0.16rem solid var(--primary); }
+.drag-handle { position: absolute; left: 0; top: 0; width: 100%; height: 1.25rem; background: rgba(0,0,0,0.08); cursor: move; }
 .resize-handle { position: absolute; right: 0; bottom: 0; width: 1rem; height: 1rem; background: var(--primary); cursor: nwse-resize; }
 .carousel { display: flex; gap: 0.75rem; overflow-x: auto; margin-top: 1rem; }
 .thumbnail { min-width: 8rem; border: 0.08rem solid var(--border); padding: 0.5rem; background: white; cursor: pointer; }

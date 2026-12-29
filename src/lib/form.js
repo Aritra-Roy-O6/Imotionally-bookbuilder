@@ -11,6 +11,7 @@ export function createDefaultProject(slug) {
   const safeSlug = slugify(slug);
   return {
     schemaVersion: 1,
+    targetPageCount: 10,
     project: {
       id: `book-${safeSlug}`,
       slug: safeSlug,
@@ -42,13 +43,13 @@ export function createDefaultProject(slug) {
       heightPt: 1280,
       safeMarginPt: 32,
     },
-    fonts: [{ id: "serif", family: "serif", web: null, print: null }],
+    fonts: [],
     characters: [{
       id: "c1",
       label: "Child",
       gender: "child",
       spectacled: false,
-      nameField: { minLength: 2, maxLength: 30, pattern: "^[A-Za-z]+$", casing: "none" },
+      nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
       choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
     }],
     choices: {
@@ -71,23 +72,30 @@ export function createDefaultProject(slug) {
 
 export function formToProject(existing, form) {
   const slug = existing.project.slug;
-  const characters = form.characters.map((character, index) => ({
-    id: character.id || `c${index + 1}`,
-    label: character.label.trim(),
-    gender: character.gender,
-    spectacled: character.spectacled === true,
-    nameField: {
-      minLength: 2,
-      maxLength: Math.max(2, Number(character.maxNameLength) || 30),
-      pattern: "^[A-Za-z]+$",
-      casing: "none",
-    },
-    choices: character.choiceId ? [character.choiceId] : [],
-  }));
-
+  const characters = form.characters.map((character, index) => {
+    const id = character.id || `c${index + 1}`;
+    return {
+      id,
+      label: character.label.trim(),
+      gender: character.gender,
+      spectacled: character.spectacled === true,
+      nameField: {
+        minLength: 2,
+        maxLength: Math.min(10, Math.max(2, Number(character.maxNameLength) || 10)),
+        pattern: "^[\\p{L} '\\-]+$",
+        casing: "none",
+      },
+      choices: character.choiceId ? [character.choiceId] : [],
+    };
+  });
   const choices = {};
+  const appearanceChoices = [];
+  const globalChoiceIds = [];
   form.appearanceOptions.forEach((choice, index) => {
-    const choiceId = choice.id || `appearance${index + 1}`;
+    const characterId = choice.characterId;
+    const choiceId = choice.id || (characterId
+      ? `${choice.baseId ?? "appearance"}_${characterId}`
+      : `appearance${index + 1}`);
     choices[choiceId] = {
       label: choice.name.trim() || "Appearance",
       options: choice.choices.length
@@ -97,22 +105,38 @@ export function formToProject(existing, form) {
             code: option.code || `${String.fromCharCode(65 + index)}${optionIndex + 1}`,
             swatch: option.swatch || undefined,
             image: option.image || undefined,
+            imageDimensions: option.imageDimensions || undefined,
           }))
         : [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }],
     };
   });
-  if (!Object.keys(choices).length) {
-    choices.hairColor = { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
-    choices.skinColor = { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
-    choices.hairstyles = { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] };
-    choices.facialHair = { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] };
-    choices.spectacles = { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] };
-  }
+    appearanceChoices.push({ characterId, choiceId });
+    if (!characterId) globalChoiceIds.push(choiceId);
+  });
   for (const character of characters) {
-    character.choices = Object.keys(choices);
+    const own = appearanceChoices
+      .filter((entry) => entry.characterId === character.id)
+      .map(({ choiceId }) => choiceId);
+    const spectaclesId = `spectacles_${character.id}`;
+    if (character.spectacled) {
+      choices[spectaclesId] = {
+        label: "Spectacles",
+        options: [
+          { id: "no", label: "No", code: "S0" },
+          { id: "yes", label: "Yes", code: "S1" },
+        ],
+      };
+      own.push(spectaclesId);
+    }
+    character.choices = own.length
+      ? own
+      : globalChoiceIds.length
+        ? globalChoiceIds
+        : character.choices;
   }
-  const keyOrder = [...new Set(characters.flatMap((character) => character.choices))]
-    .filter((choiceId) => choiceId !== "spectacles" || characters.some((character) => character.spectacled));
+  const keyOrder = [...new Set(
+    characters.flatMap((character) => character.choices),
+  )];
   const formats = {};
   for (const format of ["softcover", "hardcover", "ebook"]) {
     const enabled = form.formats?.[format]?.enabled ?? false;
@@ -144,6 +168,6 @@ export function formToProject(existing, form) {
     },
     characters,
     choices,
-    variants: { keyOrder: keyOrder.length ? keyOrder : ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
+    variants: { keyOrder: keyOrder.length ? keyOrder : ["appearance"], separator: "_" },
   };
 }
