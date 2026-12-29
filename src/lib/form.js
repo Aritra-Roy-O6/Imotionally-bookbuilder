@@ -42,7 +42,7 @@ export function createDefaultProject(slug) {
       heightPt: 1280,
       safeMarginPt: 32,
     },
-    fonts: [],
+    fonts: [{ id: "serif", family: "serif", web: null, print: null }],
     characters: [{
       id: "c1",
       label: "Child",

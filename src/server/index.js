@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { access, mkdir, readFile, readdir, realpath, rename, rm, stat, writeFile } from "node:fs/promises";
+import { access, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import express from "express";
 import multer from "multer";
@@ -30,6 +30,7 @@ import { getVariants } from "../lib/variants.js";
 const app = express();
 const port = Number(process.env.PORT ?? 4177);
 app.disable("x-powered-by");
+app.use("/lib", express.static(path.join(PROJECT_ROOT, "src", "lib")));
 app.use(express.json({ limit: "20mb" }));
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -114,21 +115,6 @@ async function listProjects() {
     }
   }
   return projects.sort((a, b) => a.slug.localeCompare(b.slug));
-}
-
-async function seedDemoProjects() {
-  const saraDirectory = projectDirectory("sara-and-the-little-fairy");
-  try {
-    await stat(saraDirectory);
-  } catch (error) {
-    if (error.code !== "ENOENT") throw error;
-    try {
-      const sample = JSON.parse(await readFile(path.join(PROJECT_ROOT, "samples", "sara", "project.json"), "utf8"));
-      await createProject(sample);
-    } catch (seedError) {
-      if (seedError.code !== "ENOENT" && seedError.code !== "EEXIST") throw seedError;
-    }
-  }
 }
 
 async function serveWorkspaceFile(request, response) {
@@ -431,22 +417,6 @@ app.post("/api/projects/:slug/validate", async (request, response) => {
   }
 });
 
-app.post("/api/projects/:slug/publish", async (request, response) => {
-  try {
-    const project = await readProject(request.params.slug);
-    const packageName = path.basename(String(request.body?.packageName ?? ""));
-    const packageDirectory = resolveInside(
-      path.join(projectDirectory(project.project.slug), "exports"),
-      packageName,
-    );
-    await access(packageDirectory);
-    const result = await publishBookPackage(packageDirectory, { adapter: "local" });
-    response.json(result);
-  } catch (error) {
-    jsonError(response, error);
-  }
-});
-
 app.post("/api/projects/:slug/publish/firebase", async (request, response) => {
   try {
     const project = await readProject(request.params.slug);
@@ -491,10 +461,6 @@ app.use((error, _request, response, _next) => {
   jsonError(response, error, 500);
 });
 
-seedDemoProjects()
-  .catch((error) => process.stderr.write(`Demo seed warning: ${error.message}\n`))
-  .finally(() => {
-    app.listen(port, "127.0.0.1", () => {
-      process.stdout.write(`Book Builder listening at http://127.0.0.1:${port}\n`);
-    });
-  });
+app.listen(port, "127.0.0.1", () => {
+  process.stdout.write(`Book Builder listening at http://127.0.0.1:${port}\n`);
+});

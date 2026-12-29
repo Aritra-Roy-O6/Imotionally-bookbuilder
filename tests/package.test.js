@@ -34,7 +34,7 @@ async function makePackage() {
       slug: "book-one",
       title: "Book One",
       titleTemplate: "{{c1.name}} and the Moon",
-      description: "A little sample book.",
+      description: "A test book.",
       ageGroup: "Ages 3–7",
       theme: "Fantasy",
       occasions: ["Birthday"],

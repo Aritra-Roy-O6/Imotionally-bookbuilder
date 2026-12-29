@@ -4,3 +4,6 @@ private-assets/
 builder.config.json
 *.local.json
 coverage/
+.env
+.env.*
+!.env.example

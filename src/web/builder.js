@@ -83,13 +83,9 @@ document.querySelector("#pushBook").addEventListener("click", async () => {
       headers: { "Content-Type": "application/json" },
       body: "{}",
     });
-    const adapter = document.querySelector("#publisherAdapter").value;
     const packageName = `${projectRef.value.project.slug}-v${exported.version}`;
-    const endpoint = adapter === "firebase"
-      ? `/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/publish/firebase`
-      : `/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/publish`;
-    status.textContent = `Publishing with ${adapter}…`;
-    await request(endpoint, {
+    status.textContent = "Publishing to Firebase…";
+    await request(`/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/publish/firebase`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ packageName }),

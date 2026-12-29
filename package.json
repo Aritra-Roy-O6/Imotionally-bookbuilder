@@ -9,9 +9,7 @@
   "scripts": {
     "start": "node src/server/index.js",
     "test": "vitest run",
-    "validate": "node src/server/cli-validate.js",
-    "sample:sara": "node src/server/cli-sample-sara.js",
-    "sync:shared": "node scripts/sync-shared.mjs"
+    "validate": "node src/server/cli-validate.js"
   },
   "dependencies": {
     "express": "^5.1.0",

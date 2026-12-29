@@ -1,30 +1,11 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { readBuilderConfig, PROJECT_ROOT } from "./project.js";
+import { getVariants } from "./variants.js";
 
 export async function publishPackage(packageDir, options = {}) {
-  const adapter = options.adapter ?? process.env.PUBLISH_ADAPTER ?? "local";
-  if (adapter === "local") return publishLocal(packageDir);
+  const adapter = options.adapter ?? "firebase";
   if (adapter === "firebase") return publishFirebase(packageDir);
-  throw new Error("Choose a supported publisher: local or firebase.");
-}
-
-export async function publishLocal(packageDir) {
-  const config = await readBuilderConfig();
-  if (!config.storefrontRoot) throw new Error("Set storefrontRoot in builder.config.json before local publishing.");
-  const { spawn } = await import("node:child_process");
-  const importer = path.resolve(config.storefrontRoot, "scripts", "import-book-package.mjs");
-  const absolutePackage = path.resolve(packageDir);
-  await new Promise((resolve, reject) => {
-    const child = spawn(process.execPath, [importer, absolutePackage], {
-      cwd: config.storefrontRoot,
-      stdio: "inherit",
-      shell: false,
-    });
-    child.once("error", reject);
-    child.once("exit", (code) => code === 0 ? resolve() : reject(new Error(`Storefront importer exited with status ${code}.`)));
-  });
-  return { adapter: "local", packageDirectory: absolutePackage };
+  throw new Error("Choose a supported publisher: firebase.");
 }
 
 async function listFiles(directory, prefix = "") {
@@ -40,66 +21,42 @@ async function listFiles(directory, prefix = "") {
 }
 
 export async function publishFirebase(packageDir) {
-  let admin;
-  try {
-    admin = await import("firebase-admin");
-  } catch {
-    throw new Error("Firebase publishing requires the firebase-admin package.");
-  }
-  if (!admin.default.apps?.length) {
-    admin.default.initializeApp({
-      credential: admin.default.credential.applicationDefault(),
-      projectId: process.env.FIREBASE_PROJECT_ID || undefined,
-      storageBucket: process.env.FIREBASE_STORAGE_BUCKET || undefined,
-    });
-  }
-  if (!process.env.FIREBASE_STORAGE_BUCKET) {
-    throw new Error("Set FIREBASE_STORAGE_BUCKET for Firebase publishing.");
-  }
+  const { initializeApp, getApps, applicationDefault } = await import("firebase-admin/app");
+  const { getFirestore, FieldValue } = await import("firebase-admin/firestore");
+  const { getStorage } = await import("firebase-admin/storage");
+  const storageBucket = process.env.FIREBASE_STORAGE_BUCKET;
+  if (!storageBucket) throw new Error("Set FIREBASE_STORAGE_BUCKET.");
+  if (!getApps().length) initializeApp({ credential: applicationDefault(), storageBucket });
 
   const manifest = JSON.parse(await readFile(path.join(packageDir, "manifest.json"), "utf8"));
-  const files = await listFiles(packageDir);
-  const bucket = admin.default.storage().bucket(process.env.FIREBASE_STORAGE_BUCKET);
-  const base = `books/${manifest.book.slug}/v${manifest.build.version}`;
-  const db = admin.default.firestore();
-  const ref = db.collection("books").doc(manifest.book.slug);
-  await ref.set({
-    slug: manifest.book.slug,
-    details: manifest.book,
-    manifest,
-    published: false,
-    currentVersion: manifest.build.version,
-  }, { merge: true });
+  const { book, pages, build, canvas, fonts, characters, choices, variants } = manifest;
+  const base = `books/${book.slug}/v${build.version}`;
+  const bucket = getStorage().bucket();
 
-  await bucket.file(`${base}/manifest.json`).save(JSON.stringify(manifest, null, 2), {
-    contentType: "application/json",
-  });
-
-  for (const relative of files) {
-    if (relative === "manifest.json" || relative.startsWith("report/") || relative === "checksums.json") continue;
-    const isPrint = relative.startsWith("art/print/");
-    const storagePath = isPrint
-      ? `${base}/private/${relative}`
-      : `${base}/${relative}`;
-    const file = bucket.file(storagePath);
-    await file.save(await readFile(path.join(packageDir, relative)), {
-      contentType: relative.endsWith(".webp") ? "image/webp"
-        : relative.endsWith(".jpg") ? "image/jpeg"
-        : relative.endsWith(".woff2") ? "font/woff2"
-        : relative.endsWith(".woff") ? "font/woff"
-        : relative.endsWith(".ttf") ? "font/ttf"
-        : "application/octet-stream",
-    });
-    if (isPrint) await file.makeUnpublic();
+  for (const file of await listFiles(packageDir)) {
+    if (file === "checksums.json" || file.startsWith("report/")) continue;
+    const prefix = file.startsWith("art/print/") ? `private/${base}` : base;
+    await bucket.upload(path.join(packageDir, file), { destination: `${prefix}/${file}` });
   }
-  await ref.update({
-    published: true,
-    currentVersion: manifest.build.version,
+
+  const db = getFirestore();
+  const batch = db.batch();
+  batch.set(db.collection("books").doc(book.slug), {
+    ...book, canvas, fonts, characters, choices, variants,
+    pageCount: pages.length, currentVersion: build.version, basePath: base,
+    status: "published", published: true, updatedAt: FieldValue.serverTimestamp(),
   });
-  return {
-    adapter: "firebase",
-    slug: manifest.book.slug,
-    version: manifest.build.version,
-    storagePrefix: base,
-  };
+  for (const page of pages) {
+    const fill = (key, ext) => `${key}/${page.number}.${ext}`;
+    batch.set(db.collection("pages").doc(`${book.slug}_v${build.version}_${page.number}`), {
+      bookId: book.slug, version: build.version, number: page.number,
+      storyText: page.storyText ?? "", lines: page.lines,
+      variants: Object.fromEntries(getVariants(manifest).map(({ key }) => [key, {
+        previewPath: `${base}/art/preview/${fill(key, "webp")}`,
+        printPath: `private/${base}/art/print/${fill(key, "jpg")}`,
+      }])),
+    });
+  }
+  await batch.commit();
+  return { adapter: "firebase", slug: book.slug, version: build.version };
 }

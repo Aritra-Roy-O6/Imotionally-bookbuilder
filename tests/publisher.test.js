@@ -6,4 +6,9 @@ describe("publisher interface", () => {
     await expect(publishPackage("", { adapter: "unknown" }))
       .rejects.toThrow("Choose a supported publisher");
   });
+
+  it("rejects the removed local publisher adapter", async () => {
+    await expect(publishPackage("", { adapter: "local" }))
+      .rejects.toThrow("firebase");
+  });
 });
