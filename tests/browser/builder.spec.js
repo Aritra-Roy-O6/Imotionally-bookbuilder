@@ -4,6 +4,9 @@ import sharp from "sharp";
 test("create, upload square cover and wide page, type, save, and export", async ({ page }) => {
   const slug = "browser-test";
   await page.goto("/");
+  await page.evaluate(async (projectSlug) =>
+    fetch(`/api/projects/${encodeURIComponent(projectSlug)}`, { method: "DELETE" }),
+  slug);
   page.once("dialog", (dialog) => dialog.accept("Browser Test"));
   await page.locator("#addBook").click();
   await page.waitForURL(/project=browser-test/);

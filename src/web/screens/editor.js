@@ -403,9 +403,17 @@ export function bindEditor(projectRef) {
   document.querySelector("#newPageType").addEventListener("change", (event) => {
     if (pendingPage) pendingPage.type = event.target.value;
   });
+  document.querySelector("#newPageCharacters").addEventListener("change", () => {
+    if (!pendingPage || !pendingPageIsNew) return;
+    pendingPage.characterIds = [...document.querySelectorAll("#newPageCharacters input:checked")]
+      .map((input) => input.value);
+    selectedVariantKey = "";
+    renderUploadVariants();
+  });
 
   document.querySelector("#pageImageInput").addEventListener("change", async (event) => {
     const file = event.target.files?.[0];
+    event.target.value = "";
     if (!file || !pendingPage) return;
     try {
       const variant = document.querySelector("#uploadVariant").value;

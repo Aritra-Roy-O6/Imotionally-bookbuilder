@@ -155,13 +155,23 @@ function addCoverColor(container, color, index, project) {
 function renderAppearance(project) {
   const container = document.querySelector("#appearanceOptions");
   container.replaceChildren();
+  const count = Math.max(1, Number(document.querySelector("#characterCount").value) || 1);
+  const characters = [...(project.characters ?? [])];
+  while (characters.length < count) {
+    const index = characters.length;
+    characters.push({
+      id: `c${index + 1}`,
+      label: index === 0 ? "Child" : `Character ${index + 1}`,
+      spectacled: false,
+    });
+  }
   const sections = [
     ["hairColor", "Hair colour", true],
     ["skinColor", "Skin colour", true],
     ["hairstyles", "Hairstyles", false],
     ["facialHair", "Facial hair", false],
   ];
-  for (const character of project.characters ?? []) {
+  for (const character of characters.slice(0, count)) {
     const card = document.createElement("div");
     card.className = "card character-appearance";
     card.dataset.characterId = character.id;
@@ -341,6 +351,7 @@ export function bindDetails(projectRef, callbacks) {
   });
   document.querySelector("#characterCount").addEventListener("change", () => {
     renderCharacters(projectRef.value);
+    renderAppearance(projectRef.value);
   });
   document.querySelector("#targetPages").addEventListener("input", () => updatePageProgress(projectRef.value));
   document.querySelector("#frontCoverImage").addEventListener("change", async (event) => {
