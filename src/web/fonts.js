@@ -11,13 +11,22 @@ export async function loadPublicFonts(project) {
   const publicFonts = await request("/api/fonts");
   let changed = false;
   for (const entry of publicFonts) {
+    const storedPath = (value) => {
+      try {
+        return decodeURIComponent(value ?? "");
+      } catch {
+        return value ?? "";
+      }
+    };
     let font = project.fonts.find((item) => item.id === entry.id);
     if (!font) {
       font = { id: entry.id, family: entry.family, web: null, print: null };
       project.fonts.push(font);
       changed = true;
     }
-    if (font.family !== entry.family || font.web !== entry.web || font.print !== entry.print) {
+    const repairedWeb = storedPath(font.web);
+    const repairedPrint = storedPath(font.print);
+    if (font.family !== entry.family || repairedWeb !== entry.web || repairedPrint !== entry.print) {
       font.family = entry.family;
       font.web = entry.web;
       font.print = entry.print;

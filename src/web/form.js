@@ -46,7 +46,7 @@ export function createDefaultProject(slug) {
       label: "Child",
       gender: "child",
       spectacled: false,
-      nameField: { minLength: 2, maxLength: 30, pattern: "^[A-Za-z]+$", casing: "none" },
+      nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
       choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
     }],
     choices: {
@@ -76,16 +76,21 @@ export function formToProject(existing, form) {
     spectacled: character.spectacled === true,
     nameField: {
       minLength: 2,
-      maxLength: Math.max(2, Number(character.maxNameLength) || 30),
-      pattern: "^[A-Za-z]+$",
+      maxLength: Math.min(10, Math.max(2, Number(character.maxNameLength) || 10)),
+      pattern: "^[\\p{L} '\\-]+$",
       casing: "none",
     },
     choices: character.choiceId ? [character.choiceId] : [],
   }));
 
   const choices = {};
+  const appearanceChoices = [];
+  const globalChoiceIds = [];
   form.appearanceOptions.forEach((choice, index) => {
-    const choiceId = choice.id || `appearance${index + 1}`;
+    const characterId = choice.characterId;
+    const choiceId = choice.id || (characterId
+      ? `${choice.baseId ?? "appearance"}_${characterId}`
+      : `appearance${index + 1}`);
     choices[choiceId] = {
       label: choice.name.trim() || "Appearance",
       options: choice.choices.length
@@ -95,22 +100,35 @@ export function formToProject(existing, form) {
             code: option.code || `${String.fromCharCode(65 + index)}${optionIndex + 1}`,
             swatch: option.swatch || undefined,
             image: option.image || undefined,
+            imageDimensions: option.imageDimensions || undefined,
           }))
         : [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }],
     };
+    appearanceChoices.push({ characterId, choiceId });
+    if (!characterId) globalChoiceIds.push(choiceId);
   });
-  if (!Object.keys(choices).length) {
-    choices.hairColor = { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
-    choices.skinColor = { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] };
-    choices.hairstyles = { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] };
-    choices.facialHair = { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] };
-    choices.spectacles = { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] };
-  }
   for (const character of characters) {
-    character.choices = Object.keys(choices);
+    const own = appearanceChoices
+      .filter((entry) => entry.characterId === character.id)
+      .map(({ choiceId }) => choiceId);
+    const spectaclesId = `spectacles_${character.id}`;
+    if (character.spectacled) {
+      choices[spectaclesId] = {
+        label: "Spectacles",
+        options: [
+          { id: "no", label: "No", code: "S0" },
+          { id: "yes", label: "Yes", code: "S1" },
+        ],
+      };
+      own.push(spectaclesId);
+    }
+    character.choices = own.length
+      ? own
+      : globalChoiceIds.length
+        ? globalChoiceIds
+        : character.choices;
   }
-  const keyOrder = [...new Set(characters.flatMap((character) => character.choices))]
-    .filter((choiceId) => choiceId !== "spectacles" || characters.some((character) => character.spectacled));
+  const keyOrder = [...new Set(characters.flatMap((character) => character.choices))];
   const formats = {};
   for (const format of ["softcover", "hardcover", "ebook"]) {
     formats[format] = {
@@ -140,6 +158,6 @@ export function formToProject(existing, form) {
     },
     characters,
     choices,
-    variants: { keyOrder: keyOrder.length ? keyOrder : ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
+    variants: { keyOrder: keyOrder.length ? keyOrder : ["appearance"], separator: "_" },
   };
 }

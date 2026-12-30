@@ -226,16 +226,17 @@ app.get("/api/fonts", async (_request, response) => {
       const family = stem.replace(/[-_]+/g, " ").trim();
       const file = `/public/fonts/${encodeURIComponent(entry.name)}`;
       const value = grouped.get(id) ?? { id, family, web: null, print: null, file };
-      if (/\.woff2?$/.test(entry.name)) value.web = file;
-      else value.print = file;
+      const storedFile = `public/fonts/${entry.name}`;
+      if (/\.woff2?$/.test(entry.name)) value.web = storedFile;
+      else value.print = storedFile;
       if (!value.file || /\.woff2?$/.test(entry.name)) value.file = file;
       grouped.set(id, value);
     }
     const fonts = [...grouped.values()].map((entry) => ({
       id: entry.id,
       family: entry.family,
-      web: (entry.web ?? entry.print)?.replace(/^\/public\//, "public/") ?? null,
-      print: (entry.print ?? entry.web)?.replace(/^\/public\//, "public/") ?? null,
+      web: entry.web ?? entry.print ?? null,
+      print: entry.print ?? entry.web ?? null,
       file: entry.file,
     }));
     response.json(fonts);

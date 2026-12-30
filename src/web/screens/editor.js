@@ -208,6 +208,8 @@ export function bindEditor(projectRef) {
     selectedLineId = line.id;
     dirty = true;
     renderEditor();
+    const box = document.querySelector(`[data-line-id="${line.id}"]`);
+    box?.focus();
   }
 
   function renderTextBox(line) {
@@ -229,7 +231,9 @@ export function bindEditor(projectRef) {
     box.style.fontFamily = project().fonts.find((font) => font.id === line.fontId)?.family ?? "sans-serif";
     box.addEventListener("pointerdown", () => {
       selectedLineId = line.id;
-      renderEditor(true);
+      document.querySelectorAll(".text-box").forEach((item) => item.classList.remove("selected"));
+      box.classList.add("selected");
+      renderToolbar();
     });
     box.addEventListener("input", () => {
       line.template = box.innerText;
@@ -419,6 +423,9 @@ export function bindEditor(projectRef) {
       pendingPage.printArtVariants ??= {};
       pendingPage.artVariants[variant] = uploaded.path;
       pendingPage.printArtVariants[variant] = uploaded.path;
+      const fresh = await request(`/api/projects/${encodeURIComponent(project().project.slug)}`);
+      projectRef.value.canvas = fresh.canvas;
+      projectRef.value.artSource = fresh.artSource;
       if (pendingPageIsNew) {
         project().pages.push(pendingPage);
         pendingPageIsNew = false;
