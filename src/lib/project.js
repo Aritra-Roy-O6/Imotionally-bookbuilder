@@ -73,6 +73,13 @@ export async function readProject(slug) {
   if (project.project?.slug !== slug) {
     throw new Error("Project slug does not match its workspace directory.");
   }
+  const firstCover = project.project?.coverColors?.[0];
+  if (firstCover && project.artSource?.coverSource) {
+    firstCover.frontImage ??= project.artSource.coverSource;
+  }
+  if (firstCover && project.artSource?.coverBackSource) {
+    firstCover.backImage ??= project.artSource.coverBackSource;
+  }
   return project;
 }
 

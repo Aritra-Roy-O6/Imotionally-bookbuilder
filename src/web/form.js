@@ -28,7 +28,7 @@ export function createDefaultProject(slug) {
         hardcover: { pricePaise: 0, enabled: false },
         ebook: { pricePaise: 0, enabled: false },
       },
-      coverColors: [{ id: "default", label: "Default", color: "#ffffff" }],
+      coverColors: [{ id: "default", label: "Default", color: "#ffffff", frontImage: "", backImage: "" }],
       coverImage: "covers/cover.webp",
       galleryImages: [],
     },
@@ -81,6 +81,7 @@ export function formToProject(existing, form) {
       casing: "none",
     },
     choices: character.choiceId ? [character.choiceId] : [],
+    portraits: character.portraits ?? existing.characters?.find((item) => item.id === character.id)?.portraits ?? {},
   }));
 
   const choices = {};
@@ -95,7 +96,7 @@ export function formToProject(existing, form) {
       label: choice.name.trim() || "Appearance",
       options: choice.choices.length
         ? choice.choices.map((option, optionIndex) => ({
-            id: slugify(option.label) || `option-${optionIndex + 1}`,
+            id: option.id || slugify(option.label) || `option-${optionIndex + 1}`,
             label: option.label.trim(),
             code: option.code || `${String.fromCharCode(65 + index)}${optionIndex + 1}`,
             swatch: option.swatch || undefined,
@@ -153,6 +154,7 @@ export function formToProject(existing, form) {
       recipients: form.recipients,
       formats,
       coverColors: form.coverColors,
+      featured: form.featured,
       coverImage: existing.project.coverImage || "covers/cover.webp",
       galleryImages: existing.project.galleryImages || [],
     },

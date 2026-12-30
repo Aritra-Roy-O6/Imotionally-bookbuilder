@@ -3,7 +3,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { BookPackageManifestSchema } from "./schema/bookPackage.js";
-import { getExpectedArtFiles, getVariants } from "./variants.js";
+import { getCharacterPortraitVariants, getExpectedArtFiles, getVariants } from "./variants.js";
 
 const ASPECT_TOLERANCE = 0.001;
 const MAX_PREVIEW_LONG_EDGE = 2560;
@@ -150,6 +150,17 @@ export function validatePush(project) {
     const missing = variants.filter(({ key }) => !page.artVariants?.[key]);
     if (missing.length) {
       throw new Error(`Page ${page.number}: Missing variants: ${missing.map(({ key }) => key).join(", ")}.`);
+    }
+    for (const character of project.characters ?? []) {
+      const portraits = character.portraits ?? {};
+      const missing = getCharacterPortraitVariants(project, character.id)
+        .filter(({ key }) => !portraits[key]?.source && !portraits[key]?.preview);
+      if (missing.length) {
+        const names = missing.map(({ options }) =>
+          Object.values(options).map((option) => option.label).join(" · "),
+        ).join("; ");
+        throw new Error(`${character.label}: Missing portraits: ${names}.`);
+      }
     }
   }
 }

@@ -40,7 +40,9 @@ export async function publishFirebase(packageDir) {
 
   for (const file of await listFiles(packageDir)) {
     if (file === "checksums.json" || file.startsWith("report/")) continue;
-    const privatePrint = file.startsWith("art/print/") || file.startsWith("covers/print/");
+    const privatePrint = file.startsWith("art/print/") ||
+      file.startsWith("covers/print/") ||
+      file.includes("/portraits/print/");
     const prefix = privatePrint ? `private/${base}` : base;
     await bucket.upload(path.join(packageDir, file), { destination: `${prefix}/${file}` });
   }
@@ -55,7 +57,7 @@ export async function publishFirebase(packageDir) {
       storyText: page.storyText ?? "", lines: page.lines,
       variants: Object.fromEntries(getVariants(manifest, page).map(({ key }) => [key, {
         previewPath: `${base}/art/preview/${fill(key, "webp")}`,
-        printPath: `private/${base}/art/print/${fill(key, "jpg")}`,
+        printPath: `private/${base}/${page.printArtVariants?.[key] ?? `art/print/${fill(key, "jpg")}`}`,
       }])),
       },
     };

@@ -39,9 +39,12 @@ function makeManifest(project, version, createdAt, contentHash) {
       variantKey: page.variantKey,
       storyText: page.storyText ?? "",
       art: "art/preview/{variant}/{page}.webp",
-      printArt: "art/print/{variant}/{page}.jpg",
+      printArt: "art/print/{variant}/{page}{ext}",
       artVariants: page.artVariants,
-      printArtVariants: page.printArtVariants,
+      printArtVariants: Object.fromEntries(Object.keys(page.artVariants ?? {}).map((key) => [
+        key,
+        `art/print/${key}/${page.number}${path.extname(page.artVariants[key]).toLowerCase() || ".jpg"}`,
+      ])),
       lines: page.lines ?? [],
     })),
     build: {
@@ -91,14 +94,18 @@ async function writeProjectFonts(project, packageDirectory, projectRoot, usedFon
 
 async function writeCoverAssets(project, packageDirectory, sourceFolder, projectRoot) {
   const coverSource = project.artSource?.coverSource;
-  if (!coverSource) throw new Error("Set a cover image source before exporting.");
-  const coverFile = await resolveSource(sourceFolder, coverSource);
-  const coverPreview = path.join(packageDirectory, "covers", "cover.webp");
-  await generateCoverPreview(coverFile, coverPreview);
-  const coverExtension = path.extname(coverSource).toLowerCase() || ".jpg";
-  const coverPrint = `covers/print/front-cover${coverExtension}`;
-  await mkdir(path.dirname(path.join(packageDirectory, coverPrint)), { recursive: true });
-  await copyFile(coverFile, path.join(packageDirectory, coverPrint));
+  let coverImage;
+  let coverPrint;
+  if (coverSource) {
+    const coverFile = await resolveSource(sourceFolder, coverSource);
+    const coverPreview = path.join(packageDirectory, "covers", "cover.webp");
+    await generateCoverPreview(coverFile, coverPreview);
+    const coverExtension = path.extname(coverSource).toLowerCase() || ".jpg";
+    coverPrint = `covers/print/front-cover${coverExtension}`;
+    await mkdir(path.dirname(path.join(packageDirectory, coverPrint)), { recursive: true });
+    await copyFile(coverFile, path.join(packageDirectory, coverPrint));
+    coverImage = "covers/cover.webp";
+  }
   let coverBackImage;
   let coverBackPrint;
   const coverBackSource = project.artSource?.coverBackSource;
@@ -142,8 +149,13 @@ async function writeCoverAssets(project, packageDirectory, sourceFolder, project
     }
     coverColors.push(copy);
   }
+  coverImage = coverColors[0]?.frontImage ?? coverImage;
+  coverBackImage = coverColors[0]?.backImage ?? coverBackImage;
+  coverPrint = coverColors[0]?.frontPrint ?? coverPrint;
+  coverBackPrint = coverColors[0]?.backPrint ?? coverBackPrint;
+  if (!coverImage) throw new Error("Add a complete default cover colour with front and back images.");
   return {
-    coverImage: "covers/cover.webp",
+    coverImage,
     coverBackImage,
     coverPrint,
     coverBackPrint,
@@ -167,8 +179,30 @@ async function writeOptionAssets(project, packageDirectory, projectRoot) {
       option.image = preview;
       option.imagePrint = print;
     }
+
   }
   return choices;
+}
+
+async function writePortraitAssets(project, packageDirectory, projectRoot) {
+  const characters = structuredClone(project.characters ?? []);
+  for (const character of characters) {
+    const portraits = {};
+    for (const [key, portrait] of Object.entries(character.portraits ?? {})) {
+      const sourcePath = portrait.source;
+      if (!sourcePath) continue;
+      const source = await resolveContainedFile(projectRoot, sourcePath);
+      const extension = path.extname(sourcePath).toLowerCase() || ".jpg";
+      const preview = `characters/${character.id}/portraits/preview/${key}.webp`;
+      const print = `characters/${character.id}/portraits/print/${key}${extension}`;
+      await generatePortraitPreview(source, path.join(packageDirectory, preview));
+      await mkdir(path.dirname(path.join(packageDirectory, print)), { recursive: true });
+      await copyFile(source, path.join(packageDirectory, print));
+      portraits[key] = { preview, print };
+    }
+    character.portraits = portraits;
+  }
+  return characters;
 }
 
 export async function exportBookPackage(project, { version } = {}) {
@@ -200,7 +234,8 @@ export async function exportBookPackage(project, { version } = {}) {
         const source = await resolveContainedFile(sourceFolder, sourceRelative);
         const preview = path.join(packageDirectory, "art", "preview", key, `${page.number}.webp`);
         await generatePreview(project, source, preview);
-        const print = path.join(packageDirectory, "art", "print", key, `${page.number}.jpg`);
+        const extension = path.extname(page.artVariants[key]).toLowerCase() || ".jpg";
+        const print = path.join(packageDirectory, "art", "print", key, `${page.number}${extension}`);
         await mkdir(path.dirname(print), { recursive: true });
         await copyFile(source, print);
       }
@@ -208,6 +243,7 @@ export async function exportBookPackage(project, { version } = {}) {
 
     const coverAssets = await writeCoverAssets(project, packageDirectory, sourceFolder, projectRoot);
     const choices = await writeOptionAssets(project, packageDirectory, projectRoot);
+    const characters = await writePortraitAssets(project, packageDirectory, projectRoot);
     const usedFontIds = new Set(project.pages.flatMap((page) =>
       (page.lines ?? []).map((line) => line.fontId),
     ));
@@ -226,6 +262,7 @@ export async function exportBookPackage(project, { version } = {}) {
       ...project,
       project: metadata,
       choices,
+      characters,
       fonts,
     };
     await mkdir(path.join(packageDirectory, "report"), { recursive: true });

@@ -8,7 +8,7 @@
   },
   "scripts": {
     "start": "node --env-file-if-exists=.env.local src/server/index.js",
-    "test": "vitest run && playwright test",
+    "test": "vitest run && npx playwright test",
     "validate": "node src/server/cli-validate.js"
   },
   "dependencies": {

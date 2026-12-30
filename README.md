@@ -54,6 +54,37 @@ private/books/{slug}/v{version}/covers/print/{cover}.{ext}
 
 Firestore document `books/{slug}` contains package `book` metadata plus `canvas`, `fonts`, `characters`, `choices`, `variants`, `coverDimensions`, `pageCount`, `currentVersion`, `basePath`, `status`, and `published`.
 
+For the storefront, `book.coverColors` is an ordered array:
+
+```json
+[
+  {
+    "id": "pink",
+    "label": "Pink",
+    "color": "#e78ab2",
+    "frontImage": "covers/colors/pink-front.webp",
+    "backImage": "covers/colors/pink-back.webp",
+    "frontPrint": "covers/print/colors/pink-front.png",
+    "backPrint": "covers/print/colors/pink-back.png",
+    "frontDimensions": { "width": 1600, "height": 2400 },
+    "backDimensions": { "width": 1600, "height": 2400 }
+  }
+]
+```
+
+The first entry is the default. Public storefront URLs use `frontImage`/`backImage`; private print paths are not exposed. `characters[].portraits` is a record keyed by the stable variant key:
+
+```json
+{
+  "fair-black-bob-no": {
+    "preview": "characters/c1/portraits/preview/fair-black-bob-no.webp",
+    "print": "characters/c1/portraits/print/fair-black-bob-no.png"
+  }
+}
+```
+
+The variant key is built from stable option IDs by the shared `variants.js` character-portrait function. The storefront should use `preview` for display and must not expose `print`.
+
 Firestore page documents `pages/{slug}_v{version}_{number}` contain `bookId`, `version`, `number`, `type`, `characterIds`, `storyText`, `lines`, and `variants`. Each `variants` entry contains `previewPath` and `printPath`.
 
 The storefront should read public assets from these paths and must not expose or read the private print paths.

@@ -43,7 +43,7 @@ export function getVariants(manifest, page) {
     key: parts.map(({ characterId, option }) =>
       multipleCharacters && characterId
         ? `${characterId}-${option.code}`
-        : option.code,
+        : page?.keyByOptionId ? option.id : option.code,
     ).join(manifest.variants.separator),
     options: Object.fromEntries(parts.map(({ choiceId, characterId, option }) => [
       multipleCharacters && characterId
@@ -54,6 +54,13 @@ export function getVariants(manifest, page) {
   }));
 }
 
+export function getCharacterPortraitVariants(manifest, characterId) {
+  return getVariants(manifest, {
+    characterIds: [characterId],
+    keyByOptionId: true,
+  });
+}
+
 export function getExpectedArtFiles(manifest) {
   return manifest.pages.flatMap((page) => {
     const keys = page.variantKey
@@ -61,7 +68,7 @@ export function getExpectedArtFiles(manifest) {
       : getVariants(manifest, page).map(({ key }) => key);
     return keys.flatMap((key) => [
       `art/preview/${key}/${page.number}.webp`,
-      `art/print/${key}/${page.number}.jpg`,
+      page.printArtVariants?.[key] ?? `art/print/${key}/${page.number}.jpg`,
     ]);
   });
 }

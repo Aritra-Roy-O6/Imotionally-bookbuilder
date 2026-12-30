@@ -127,6 +127,10 @@ export const BookPackageManifestSchema = z.object({
       casing: z.enum(["none", "upper", "lower", "title"]),
     }).strict(),
     choices: z.array(z.string().min(1).max(80)),
+    portraits: z.record(z.string().min(1), z.object({
+      preview: relativePath,
+      print: relativePath,
+    }).strict()).optional(),
   }).strict()).min(1),
   choices: z.record(
     z.string().min(1),
@@ -139,10 +143,6 @@ export const BookPackageManifestSchema = z.object({
     keyOrder: z.array(z.string().min(1)).min(1),
     separator: z.string().regex(/^[A-Za-z0-9_-]{1,8}$/),
   }).strict(),
-  portraitArt: z.object({
-    preview: relativePath,
-    print: relativePath,
-  }).strict().optional(),
   pages: z.array(z.object({
     id: z.string().min(1).max(80),
     number: z.number().int().positive(),
