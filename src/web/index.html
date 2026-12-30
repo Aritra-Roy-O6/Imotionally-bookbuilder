@@ -35,6 +35,8 @@
             <label>Theme <input id="bookTheme" required><span id="bookThemeError" class="field-error"></span></label>
             <label class="check-label"><input id="bookIsNew" type="checkbox"> New</label>
             <label class="check-label"><input id="bookTrending" type="checkbox"> Trending</label>
+            <label class="check-label"><input id="dedicationPage" type="checkbox"> Dedication page</label>
+            <label>Dedication image <input id="dedicationPageImage" type="file" accept="image/*"></label>
           </div>
           <fieldset>
             <legend>Occasions</legend>
@@ -85,7 +87,6 @@
         </div>
         <div id="pageUploadPanel" class="card" hidden>
           <h3>Upload page image</h3>
-          <label>Page type <select id="newPageType"><option value="story">Story</option><option value="dedication">Dedication</option></select></label>
           <fieldset><legend>Characters on page</legend><div id="newPageCharacters"></div></fieldset>
           <label>Variant <select id="uploadVariant"></select></label>
           <label>Page image <input id="pageImageInput" type="file" accept="image/*"></label>
@@ -99,7 +100,7 @@
             <label>Alignment
               <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
             </label>
-            <label>Page type <select id="pageType"><option value="story">Story</option><option value="dedication">Dedication</option></select></label>
+            <label>Page type <select id="pageType"><option value="story">Story</option></select></label>
             <button id="addTextBox" type="button">Add text box</button>
             <button id="deleteTextBox" type="button">Delete text box</button>
             <div id="insertNameButtons"></div>

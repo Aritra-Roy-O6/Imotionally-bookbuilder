@@ -1,4 +1,7 @@
 export function getVariants(manifest, page) {
+  if (page?.variantKey) {
+    return [{ key: page.variantKey, options: {} }];
+  }
   if (!/^[A-Za-z0-9_-]{1,8}$/.test(manifest.variants.separator)) {
     throw new Error("Variant separator contains unsupported path characters.");
   }

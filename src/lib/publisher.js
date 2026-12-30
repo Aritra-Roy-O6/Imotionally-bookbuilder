@@ -49,15 +49,19 @@ export async function publishFirebase(packageDir) {
 
   const pageWrites = pages.map((page) => {
     const fill = (key, ext) => `${key}/${page.number}.${ext}`;
+    const variantsForPage = page.type === "dedication"
+      ? getVariants(manifest, { characterIds: manifest.characters.map(({ id }) => id) })
+      : getVariants(manifest, page);
+    const sourceVariant = page.variantKey ?? "dedication";
     return {
       ref: db.collection("pages").doc(`${book.slug}_v${nextVersion}_${page.number}`),
       data: {
       bookId: book.slug, version: nextVersion, number: page.number,
       type: page.type ?? "story", characterIds: page.characterIds ?? [],
       storyText: page.storyText ?? "", lines: page.lines,
-      variants: Object.fromEntries(getVariants(manifest, page).map(({ key }) => [key, {
-        previewPath: `${base}/art/preview/${fill(key, "webp")}`,
-        printPath: `private/${base}/${page.printArtVariants?.[key] ?? `art/print/${fill(key, "jpg")}`}`,
+      variants: Object.fromEntries(variantsForPage.map(({ key }) => [key, {
+        previewPath: `${base}/art/preview/${fill(page.type === "dedication" ? sourceVariant : key, "webp")}`,
+        printPath: `private/${base}/${page.printArtVariants?.[sourceVariant] ?? `art/print/${fill(page.type === "dedication" ? sourceVariant : key, "jpg")}`}`,
       }])),
       },
     };

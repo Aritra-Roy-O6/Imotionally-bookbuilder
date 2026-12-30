@@ -74,18 +74,17 @@ test("cover colours, character portraits, missing portrait, and choice changes",
   await page.locator("#saveDetails").click();
   await expect(page.locator("#detailsStatus")).toContainText("Details saved.");
 
+  await page.locator("#dedicationPage").check();
+  await page.locator("#dedicationPageImage").setInputFiles({ name: "dedication.png", mimeType: "image/png", buffer: portrait });
+  await expect(page.locator("#detailsStatus")).toContainText("Dedication image uploaded.");
   await page.locator("#openPageEditor").click();
   await page.locator("#addPage").click();
-  await page.locator("#newPageType").selectOption("dedication");
   await page.locator('#newPageCharacters input[value="c1"]').uncheck();
   await page.locator('#newPageCharacters input[value="c2"]').uncheck();
-  await page.locator("#pageImageInput").setInputFiles({ name: "dedication.png", mimeType: "image/png", buffer: portrait });
-  await expect(page.locator("#editorPanel")).toBeVisible();
-  await page.locator("#addPage").click();
-  await page.locator("#newPageType").selectOption("dedication");
-  await page.locator('#newPageCharacters input[value="c1"]').uncheck();
-  await page.locator('#newPageCharacters input[value="c2"]').uncheck();
-  await page.locator("#pageImageInput").setInputFiles({ name: "dedication-2.png", mimeType: "image/png", buffer: portrait });
+  const widePage = await sharp({
+    create: { width: 100, height: 100, channels: 3, background: "#e8dff0" },
+  }).png().toBuffer();
+  await page.locator("#pageImageInput").setInputFiles({ name: "wide-page.png", mimeType: "image/png", buffer: widePage });
   await expect(page.locator("#editorPanel")).toBeVisible();
 
   const missingResponse = await fetch(`http://127.0.0.1:4177/api/projects/${encodeURIComponent(slug)}/export`, {
@@ -128,10 +127,10 @@ test("cover colours, character portraits, missing portrait, and choice changes",
   await page.locator("#openPageEditor").click();
   await page.locator("#addPage").click();
   await page.locator('#newPageCharacters input[value="c2"]').uncheck();
-  const widePage = await sharp({
+  const secondWidePage = await sharp({
     create: { width: 100, height: 100, channels: 3, background: "#e8dff0" },
   }).png().toBuffer();
-  await page.locator("#pageImageInput").setInputFiles({ name: "wide-page.png", mimeType: "image/png", buffer: widePage });
+  await page.locator("#pageImageInput").setInputFiles({ name: "wide-page-2.png", mimeType: "image/png", buffer: secondWidePage });
   await expect(page.locator("#editorPanel")).toBeVisible();
 
   const exported = await page.evaluate(async (projectSlug) => {

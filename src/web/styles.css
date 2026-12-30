@@ -26,6 +26,9 @@ input[type="color"] {
 input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
 input[type="color"]::-webkit-color-swatch { border: 0; border-radius: 0; }
 input[type="color"]::-moz-color-swatch { border: 0; border-radius: 0; }
+.cover-thumbnail { display: block; width: 4rem; height: 4rem; object-fit: cover; border: 0.08rem solid var(--border); }
+.cover-thumbnail[src=""] { display: none; }
+.cover-file-name { font-size: 0.78rem; color: #706778; }
 textarea { min-height: 6rem; resize: vertical; }
 label { display: grid; gap: 0.35rem; }
 fieldset { border: 0.08rem solid var(--border); margin: 1rem 0; }

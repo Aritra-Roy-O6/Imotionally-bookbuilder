@@ -67,6 +67,7 @@ export const BookPackageManifestSchema = z.object({
     occasions: z.array(z.string().min(1).max(80)),
     recipients: z.array(z.string().min(1).max(80)).optional(),
     featured: z.boolean().optional(),
+    dedicationPage: z.boolean().optional(),
     isNew: z.boolean().optional(),
     trending: z.boolean().optional(),
     published: z.boolean().optional(),

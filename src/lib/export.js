@@ -300,7 +300,18 @@ export async function exportBookPackage(project, { version } = {}) {
     return { directory: packageDirectory, manifest, issues: finalIssues };
   } catch (error) {
     const { rm } = await import("node:fs/promises");
-    await rm(packageDirectory, { recursive: true, force: true });
+    let cleanupError;
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      try {
+        await rm(packageDirectory, { recursive: true, force: true });
+        cleanupError = undefined;
+        break;
+      } catch (candidate) {
+        cleanupError = candidate;
+        await new Promise((resolve) => setTimeout(resolve, 100 * (attempt + 1)));
+      }
+    }
+    if (cleanupError) error.cleanupError = cleanupError;
     throw error;
   }
 }

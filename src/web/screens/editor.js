@@ -58,9 +58,9 @@ export function bindEditor(projectRef) {
       return;
     }
     const variants = getVariants(project(), currentPage);
-    select.replaceChildren(...variants.map(({ key }) => {
+    select.replaceChildren(...variants.map(({ key, options }) => {
       const missing = !currentPage.artVariants?.[key];
-      return new Option(`${key}${missing ? " (missing)" : ""}`, key);
+      return new Option(`${variantLabel(options)}${missing ? " (missing)" : ""}`, key);
     }));
     if (!variants.some(({ key }) => key === selectedVariantKey)) {
       selectedVariantKey = variants[0]?.key ?? "";
@@ -318,13 +318,27 @@ export function bindEditor(projectRef) {
   function renderUploadVariants() {
     const select = document.querySelector("#uploadVariant");
     const variants = getVariants(project(), pendingPage);
-    select.replaceChildren(...variants.map(({ key }) => new Option(
-      `${key}${pendingPage?.artVariants?.[key] ? " (present)" : " (missing)"}`,
+    select.replaceChildren(...variants.map(({ key, options }) => new Option(
+      `${variantLabel(options)}${pendingPage?.artVariants?.[key] ? " (present)" : " (missing)"}`,
       key,
     )));
     select.value = variants.some(({ key }) => key === selectedVariantKey)
       ? selectedVariantKey
       : variants[0]?.key ?? "";
+  }
+
+  function variantLabel(options) {
+    const entries = Object.entries(options ?? {});
+    if (!entries.length) return "Default";
+    return entries.map(([choiceKey, option]) => {
+      const dot = choiceKey.indexOf(".");
+      const characterId = dot >= 0 ? choiceKey.slice(0, dot) : "";
+      const choiceId = dot >= 0 ? choiceKey.slice(dot + 1) : choiceKey;
+      const character = project().characters?.find((item) => item.id === characterId);
+      const choice = project().choices?.[choiceId]?.label;
+      const prefix = character ? `${character.label} ${choice ?? choiceId}` : choice ?? choiceId;
+      return `${prefix}: ${option.label}`;
+    }).join(" · ");
   }
 
   function renderCarousel() {
@@ -384,7 +398,6 @@ export function bindEditor(projectRef) {
       storyText: "",
     };
     pendingPageIsNew = true;
-    document.querySelector("#newPageType").value = "story";
     const list = document.querySelector("#newPageCharacters");
     list.replaceChildren(...project().characters.map((character) => {
       const label = document.createElement("label");
@@ -400,9 +413,6 @@ export function bindEditor(projectRef) {
     renderUploadVariants();
   });
 
-  document.querySelector("#newPageType").addEventListener("change", (event) => {
-    if (pendingPage) pendingPage.type = event.target.value;
-  });
   document.querySelector("#newPageCharacters").addEventListener("change", () => {
     if (!pendingPage || !pendingPageIsNew) return;
     pendingPage.characterIds = [...document.querySelectorAll("#newPageCharacters input:checked")]
@@ -420,7 +430,6 @@ export function bindEditor(projectRef) {
       if (pendingPageIsNew) {
         pendingPage.characterIds = [...document.querySelectorAll("#newPageCharacters input:checked")]
           .map((input) => input.value);
-        pendingPage.type = document.querySelector("#newPageType").value;
       }
       const uploaded = await multipart(
         `/api/projects/${encodeURIComponent(project().project.slug)}/page-upload`,

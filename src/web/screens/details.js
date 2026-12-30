@@ -58,6 +58,8 @@ export function fillDetails(project) {
   document.querySelector("#bookIsNew").checked = book.isNew === true;
   document.querySelector("#bookTrending").checked = book.trending === true;
   document.querySelector("#bookFeatured").checked = book.featured === true;
+  document.querySelector("#dedicationPage").checked = book.dedicationPage === true ||
+    (project.pages ?? []).some((page) => page.type === "dedication");
   document.querySelector("#targetPages").value = project.targetPageCount ?? 10;
   document.querySelector("#characterCount").value = project.characters?.length ?? 0;
   tagEditor(document.querySelector("#occasionTags"), book.occasions ?? []);
@@ -129,7 +131,7 @@ function renderCoverColors(colors, project) {
 function addCoverColor(container, color, index, project) {
   const row = document.createElement("div");
   row.className = "cover-color-row";
-  row.innerHTML = `<input class="cover-color-label" placeholder="Colour name"><input class="cover-color-value" type="color"><label>Front image <input class="cover-front-image" type="file" accept="image/*"></label><label>Back image <input class="cover-back-image" type="file" accept="image/*"></label><button type="button" class="remove-inline">Remove</button><button type="button" class="move-cover">Move up</button><button type="button" class="move-cover-down">Move down</button>`;
+  row.innerHTML = `<input class="cover-color-label" placeholder="Colour name"><input class="cover-color-value" type="color"><label>Front image <input class="cover-front-image" type="file" accept="image/*"><img class="cover-thumbnail front-thumbnail" alt="Front cover thumbnail"><span class="cover-file-name"></span></label><label>Back image <input class="cover-back-image" type="file" accept="image/*"><img class="cover-thumbnail back-thumbnail" alt="Back cover thumbnail"><span class="cover-file-name"></span></label><button type="button" class="remove-inline">Remove</button><button type="button" class="move-cover">Move up</button><button type="button" class="move-cover-down">Move down</button>`;
   row.querySelector(".cover-color-label").value = color.label;
   row.querySelector(".cover-color-value").value = color.color;
   row.dataset.id = color.id || `color${index + 1}`;
@@ -137,6 +139,14 @@ function addCoverColor(container, color, index, project) {
   row.dataset.backImage = color.backImage || "";
   row.dataset.frontDimensions = JSON.stringify(color.frontDimensions ?? {});
   row.dataset.backDimensions = JSON.stringify(color.backDimensions ?? {});
+  const fileUrl = (relative) =>
+    relative ? `/api/projects/${encodeURIComponent(project.project.slug)}/file?path=${encodeURIComponent(relative)}` : "";
+  const frontThumbnail = row.querySelector(".front-thumbnail");
+  const backThumbnail = row.querySelector(".back-thumbnail");
+  frontThumbnail.src = fileUrl(color.frontImage);
+  backThumbnail.src = fileUrl(color.backImage);
+  if (color.frontImage) row.querySelector(".front-thumbnail + .cover-file-name").textContent = `Current: ${color.frontImage.split("/").pop()}`;
+  if (color.backImage) row.querySelector(".back-thumbnail + .cover-file-name").textContent = `Current: ${color.backImage.split("/").pop()}`;
   const bind = (input, side) => input.addEventListener("change", async () => {
     const file = input.files?.[0];
     if (!file) return;
@@ -144,6 +154,9 @@ function addCoverColor(container, color, index, project) {
       const uploaded = await multipart(`/api/projects/${encodeURIComponent(project.project.slug)}/upload`, file, { folder: "reference" });
       row.dataset[`${side}Image`] = uploaded.path;
       row.dataset[`${side}Dimensions`] = JSON.stringify(uploaded.dimensions ?? {});
+      const thumbnail = row.querySelector(`.${side}-thumbnail`);
+      thumbnail.src = URL.createObjectURL(file);
+      thumbnail.nextElementSibling.textContent = `Selected: ${file.name}`;
     } catch (error) {
       document.querySelector("#detailsStatus").textContent = error.message;
     }
@@ -377,6 +390,7 @@ function collectDetails(project) {
     characters,
     formats,
     featured: document.querySelector("#bookFeatured").checked,
+    dedicationPage: document.querySelector("#dedicationPage").checked,
     coverColors: [...document.querySelectorAll(".cover-color-row")].map((row, index) => ({
       id: row.dataset.id || `color${index + 1}`,
       label: row.querySelector(".cover-color-label").value.trim() || `Colour ${index + 1}`,
@@ -435,6 +449,11 @@ export async function saveDetails(projectRef, callbacks) {
   if (!validateDetails()) throw new Error("Details: Fix the highlighted fields.");
   const form = collectDetails(projectRef.value);
   const updated = formToProject(projectRef.value, form);
+  const dedication = document.querySelector("#dedicationPage").checked;
+  const dedicationPage = updated.pages?.find((page) => page.type === "dedication");
+  if (dedication && !Object.values(dedicationPage?.artVariants ?? {}).length) {
+    throw new Error("Dedication page: Upload one dedication image.");
+  }
   const discarded = updated.characters.flatMap((character) => {
     const old = projectRef.value.characters?.find((item) => item.id === character.id)?.portraits ?? {};
     const next = new Set(getCharacterPortraitVariants(updated, character.id).map(({ key }) => key));
@@ -455,7 +474,7 @@ export async function saveDetails(projectRef, callbacks) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(updated),
   });
-  fillDetails(projectRef.value);
+  renderAppearance(projectRef.value);
   callbacks?.status?.("Details saved.");
   return projectRef.value;
 }
@@ -471,6 +490,44 @@ export function bindDetails(projectRef, callbacks) {
     renderAppearance(projectRef.value);
   });
   document.querySelector("#targetPages").addEventListener("input", () => updatePageProgress(projectRef.value));
+  document.querySelector("#dedicationPageImage").addEventListener("change", async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    try {
+      const uploaded = await multipart(
+        `/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/page-upload`,
+        file,
+        { variant: "dedication", page: 1 },
+      );
+      const project = projectRef.value;
+      const page = project.pages?.find((item) => item.type === "dedication") ?? {
+        id: "page-dedication",
+        number: 1,
+        type: "dedication",
+        characterIds: [],
+        artVariants: {},
+        printArtVariants: {},
+        lines: [],
+        storyText: "",
+      };
+      page.variantKey = "dedication";
+      page.artVariants.dedication = uploaded.path;
+      page.printArtVariants.dedication = uploaded.path;
+      project.pages ??= [];
+      if (!project.pages.includes(page)) project.pages.unshift(page);
+      project.pages.forEach((item, index) => item.number = index + 1);
+      project.canvas = uploaded.canvas ?? project.canvas;
+      projectRef.value = await request(`/api/projects/${encodeURIComponent(project.project.slug)}`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(project),
+      });
+      document.querySelector("#dedicationPage").checked = true;
+      document.querySelector("#detailsStatus").textContent = "Dedication image uploaded.";
+    } catch (error) {
+      document.querySelector("#detailsStatus").textContent = error.message;
+    }
+  });
   document.querySelector("#saveDetails").addEventListener("click", async () => {
     try {
       await saveDetails(projectRef, callbacks);

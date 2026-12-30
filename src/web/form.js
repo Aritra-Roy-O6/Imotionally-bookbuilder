@@ -155,6 +155,7 @@ export function formToProject(existing, form) {
       formats,
       coverColors: form.coverColors,
       featured: form.featured,
+      dedicationPage: form.dedicationPage,
       coverImage: existing.project.coverImage || "covers/cover.webp",
       galleryImages: existing.project.galleryImages || [],
     },
