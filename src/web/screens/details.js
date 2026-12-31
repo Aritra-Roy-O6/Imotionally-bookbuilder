@@ -1,6 +1,19 @@
 import { request, multipart } from "../api.js";
-import { formToProject } from "../form.js";
-import { getCharacterPortraitVariants } from "../../lib/variants.js";
+import { formToProject, shortId } from "../form.js";
+import { getCharacterPortraitVariants, getStoryPages } from "../../lib/variants.js";
+
+let detailsProjectRef;
+let draftSaveQueue = Promise.resolve();
+let draftSaveRevision = 0;
+let activePortraitUploads = 0;
+
+function updatePortraitUploadLock(change) {
+  activePortraitUploads += change;
+  const disabled = activePortraitUploads > 0;
+  document.querySelectorAll(
+    "#saveDetails, #pushBook, #addCharacter, #characterCount, #appearanceOptions input, #appearanceOptions select, #appearanceOptions button",
+  ).forEach((control) => control.disabled = disabled);
+}
 
 function tagEditor(container, values) {
   container.replaceChildren();
@@ -58,8 +71,11 @@ export function fillDetails(project) {
   document.querySelector("#bookIsNew").checked = book.isNew === true;
   document.querySelector("#bookTrending").checked = book.trending === true;
   document.querySelector("#bookFeatured").checked = book.featured === true;
-  document.querySelector("#dedicationPage").checked = book.dedicationPage === true ||
-    (project.pages ?? []).some((page) => page.type === "dedication");
+  const dedication = (project.pages ?? []).find((page) => page.type === "dedication");
+  const dedicationPath = dedication?.artVariants?.dedication;
+  document.querySelector("#dedicationThumbnail").src = dedicationPath
+    ? `/api/projects/${encodeURIComponent(project.project.slug)}/file?path=${encodeURIComponent(dedicationPath)}`
+    : "";
   document.querySelector("#targetPages").value = project.targetPageCount ?? 10;
   document.querySelector("#characterCount").value = project.characters?.length ?? 0;
   tagEditor(document.querySelector("#occasionTags"), book.occasions ?? []);
@@ -86,11 +102,10 @@ function renderCharacters(project) {
     };
     const row = document.createElement("div");
     row.className = "character-row";
-    row.innerHTML = `<label>Label <input class="character-label"><span class="field-error"></span></label><label>Gender <select class="character-gender"><option value="child">Child</option><option value="boy">Boy</option><option value="girl">Girl</option><option value="male">Male</option><option value="female">Female</option><option value="none">None</option><option value="both">Both</option><option value="adult">Adult</option></select></label><label>Maximum name length <input class="character-max" type="number" min="2" max="10" step="1"><span class="field-error"></span></label><label class="check-label"><input class="character-spectacled" type="checkbox"> Spectacled</label>`;
+    row.innerHTML = `<label>Label <input class="character-label"><span class="field-error"></span></label><label>Gender <select class="character-gender"><option value="child">Child</option><option value="boy">Boy</option><option value="girl">Girl</option><option value="male">Male</option><option value="female">Female</option><option value="none">None</option><option value="both">Both</option><option value="adult">Adult</option></select></label><label>Maximum name length <input class="character-max" type="number" min="2" max="10" step="1"><span class="field-error"></span></label>`;
     row.querySelector(".character-label").value = character.label;
     row.querySelector(".character-gender").value = character.gender;
     row.querySelector(".character-max").value = character.nameField?.maxLength ?? 10;
-    row.querySelector(".character-spectacled").checked = character.spectacled === true;
     row.dataset.id = character.id || `c${index + 1}`;
     container.append(row);
   }
@@ -128,10 +143,46 @@ function renderCoverColors(colors, project) {
   container.append(add);
 }
 
+function updateCoverDefaultBadges(container) {
+  [...container.querySelectorAll(".cover-color-row")].forEach((row, index) => {
+    row.querySelector(".cover-default-badge").textContent = index === 0 ? "Default" : "";
+  });
+}
+
 function addCoverColor(container, color, index, project) {
   const row = document.createElement("div");
   row.className = "cover-color-row";
-  row.innerHTML = `<input class="cover-color-label" placeholder="Colour name"><input class="cover-color-value" type="color"><label>Front image <input class="cover-front-image" type="file" accept="image/*"><img class="cover-thumbnail front-thumbnail" alt="Front cover thumbnail"><span class="cover-file-name"></span></label><label>Back image <input class="cover-back-image" type="file" accept="image/*"><img class="cover-thumbnail back-thumbnail" alt="Back cover thumbnail"><span class="cover-file-name"></span></label><button type="button" class="remove-inline">Remove</button><button type="button" class="move-cover">Move up</button><button type="button" class="move-cover-down">Move down</button>`;
+  row.innerHTML = `
+    <div class="cover-card-header">
+      <label>Colour name <input class="cover-color-label" placeholder="Colour name"></label>
+      <label>Colour <input class="cover-color-value" type="color"></label>
+      <span class="cover-default-badge"></span>
+    </div>
+    <div class="cover-sides">
+      <section class="cover-side">
+        <h4>Front</h4>
+        <div class="cover-side-content">
+          <label>Front image <input class="cover-front-image" type="file" accept="image/*"></label>
+          <span class="cover-file-name front-file-name"></span>
+          <img class="cover-thumbnail front-thumbnail" alt="Front cover thumbnail">
+          <button type="button" class="remove-side remove-front">Remove front</button>
+        </div>
+      </section>
+      <section class="cover-side">
+        <h4>Back</h4>
+        <div class="cover-side-content">
+          <label>Back image <input class="cover-back-image" type="file" accept="image/*"></label>
+          <span class="cover-file-name back-file-name"></span>
+          <img class="cover-thumbnail back-thumbnail" alt="Back cover thumbnail">
+          <button type="button" class="remove-side remove-back">Remove back</button>
+        </div>
+      </section>
+    </div>
+    <div class="cover-card-actions">
+      <button type="button" class="move-cover">Move up</button>
+      <button type="button" class="move-cover-down">Move down</button>
+      <button type="button" class="remove-inline">Remove colour</button>
+    </div>`;
   row.querySelector(".cover-color-label").value = color.label;
   row.querySelector(".cover-color-value").value = color.color;
   row.dataset.id = color.id || `color${index + 1}`;
@@ -145,8 +196,11 @@ function addCoverColor(container, color, index, project) {
   const backThumbnail = row.querySelector(".back-thumbnail");
   frontThumbnail.src = fileUrl(color.frontImage);
   backThumbnail.src = fileUrl(color.backImage);
-  if (color.frontImage) row.querySelector(".front-thumbnail + .cover-file-name").textContent = `Current: ${color.frontImage.split("/").pop()}`;
-  if (color.backImage) row.querySelector(".back-thumbnail + .cover-file-name").textContent = `Current: ${color.backImage.split("/").pop()}`;
+  row.querySelector(".front-file-name").textContent = color.frontImage
+    ? `Current: ${color.frontImage.split("/").pop()}` : "No front image";
+  row.querySelector(".back-file-name").textContent = color.backImage
+    ? `Current: ${color.backImage.split("/").pop()}` : "No back image";
+  row.querySelector(".cover-default-badge").textContent = index === 0 ? "Default" : "";
   const bind = (input, side) => input.addEventListener("change", async () => {
     const file = input.files?.[0];
     if (!file) return;
@@ -156,23 +210,39 @@ function addCoverColor(container, color, index, project) {
       row.dataset[`${side}Dimensions`] = JSON.stringify(uploaded.dimensions ?? {});
       const thumbnail = row.querySelector(`.${side}-thumbnail`);
       thumbnail.src = URL.createObjectURL(file);
-      thumbnail.nextElementSibling.textContent = `Selected: ${file.name}`;
+      row.querySelector(`.${side}-file-name`).textContent = `Selected: ${file.name}`;
+      await saveDraft(detailsProjectRef);
     } catch (error) {
       document.querySelector("#detailsStatus").textContent = error.message;
     }
   });
   bind(row.querySelector(".cover-front-image"), "front");
   bind(row.querySelector(".cover-back-image"), "back");
+  for (const side of ["front", "back"]) {
+    row.querySelector(`.remove-${side}`).addEventListener("click", async () => {
+      row.dataset[`${side}Image`] = "";
+      row.dataset[`${side}Dimensions`] = "{}";
+      const input = row.querySelector(`.cover-${side}-image`);
+      input.value = "";
+      const thumbnail = row.querySelector(`.${side}-thumbnail`);
+      thumbnail.src = "";
+      row.querySelector(`.${side}-file-name`).textContent = `No ${side} image`;
+      await saveDraft(detailsProjectRef);
+    });
+  }
   row.querySelector(".remove-inline").addEventListener("click", () => {
     if (container.children.length <= 2) return;
     row.remove();
+    updateCoverDefaultBadges(container);
   });
   row.querySelector(".move-cover").addEventListener("click", () => {
     if (row.previousElementSibling?.classList.contains("cover-color-row")) row.before(row.previousElementSibling);
+    updateCoverDefaultBadges(container);
   });
   row.querySelector(".move-cover-down").addEventListener("click", () => {
     const next = row.nextElementSibling;
     if (next?.classList.contains("cover-color-row")) row.after(next);
+    updateCoverDefaultBadges(container);
   });
   container.insertBefore(row, container.querySelector(".add-inline"));
 }
@@ -203,19 +273,47 @@ function renderAppearance(project) {
     card.innerHTML = `<strong>${character.label} (${character.id})</strong>`;
     for (const [baseId, label, withColour] of sections) {
       const choiceId = `${baseId}_${character.id}`;
-      const section = document.createElement("div");
-      section.className = "card";
-      section.dataset.baseId = baseId;
-      section.dataset.choiceId = choiceId;
-      section.innerHTML = `<strong>${label}</strong><div class="choice-options"></div><button type="button" class="add-inline add-choice">+</button>`;
-      const options = section.querySelector(".choice-options");
       const choice = project.choices?.[choiceId] ?? project.choices?.[baseId] ?? { options: [] };
-      const defaults = choice.options?.length ? choice.options : [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }];
-      defaults.forEach((option) => addOptionRow(options, option, withColour, project));
-      section.querySelector(".add-choice").addEventListener("click", () =>
-        addOptionRow(options, { label: "", code: `${options.children.length + 1}`, swatch: "#ffffff" }, withColour, project),
-      );
-      card.append(section);
+      const defaults = choice.options?.length
+        ? choice.options
+        : baseId === "facialHair" ? [] : [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }];
+      const createSection = () => {
+        const section = document.createElement("div");
+        section.className = "card";
+        section.dataset.baseId = baseId;
+        section.dataset.choiceId = choiceId;
+        section.innerHTML = `<strong>${label}</strong><div class="choice-options"></div><button type="button" class="add-inline add-choice">+</button>`;
+        const options = section.querySelector(".choice-options");
+        defaults.forEach((option) => addOptionRow(options, option, withColour, project));
+        section.querySelector(".add-choice").addEventListener("click", () => {
+          const index = options.children.length + 1;
+          addOptionRow(options, {
+            id: shortId("opt"),
+            label: baseId === "facialHair" ? `Facial hair ${index}` : "",
+            code: baseId === "facialHair" ? `F${index}` : String(index),
+            swatch: "#ffffff",
+          }, withColour, project);
+        });
+        return section;
+      };
+      if (baseId === "facialHair" && defaults.length === 0) {
+        const add = document.createElement("button");
+        add.type = "button";
+        add.className = "secondary add-facial-hair";
+        add.textContent = "Add facial hair";
+        add.addEventListener("click", () => {
+          const section = createSection();
+          addOptionRow(section.querySelector(".choice-options"), {
+            id: shortId("opt"),
+            label: "Beard",
+            code: "F1",
+          }, withColour, project);
+          add.replaceWith(section);
+        });
+        card.append(add);
+      } else {
+        card.append(createSection());
+      }
     }
     const spectacles = document.createElement("label");
     spectacles.textContent = "Spectacles";
@@ -223,13 +321,25 @@ function renderAppearance(project) {
     select.className = "character-spectacles";
     select.replaceChildren(new Option("No", "no"), new Option("Yes", "yes"));
     select.value = character.spectacled ? "yes" : "no";
+    const spectaclesChoice = project.choices?.[`spectacles_${character.id}`] ?? project.choices?.spectacles;
+    const spectaclesOptionId = (code, label) => {
+      const previousId = spectaclesChoice?.options?.find((option) => option.code === code)?.id;
+      const labelId = label.toLowerCase();
+      return previousId && previousId !== labelId ? previousId : shortId("opt");
+    };
+    select.dataset.noOptionId = spectaclesOptionId("S0", "No");
+    select.dataset.yesOptionId = spectaclesOptionId("S1", "Yes");
     spectacles.append(select);
     card.append(spectacles);
     renderPortraitGrid(card, project, character.id);
-    card.addEventListener("input", () => renderPortraitGrid(card, project, character.id));
-    card.addEventListener("change", () => renderPortraitGrid(card, project, character.id));
+    card.addEventListener("input", (event) => {
+      if (event.target.matches(".option-name")) renderPortraitGrid(card, project, character.id);
+    });
+    card.addEventListener("change", (event) => {
+      if (event.target.matches(".character-spectacles")) renderPortraitGrid(card, project, character.id);
+    });
     card.addEventListener("click", (event) => {
-      if (event.target.closest(".remove-inline, .add-choice")) {
+      if (event.target.closest(".add-facial-hair, .add-choice, .option-row .remove-inline")) {
         setTimeout(() => renderPortraitGrid(card, project, character.id), 0);
       }
     });
@@ -238,6 +348,7 @@ function renderAppearance(project) {
 }
 
 function renderPortraitGrid(card, project, characterId) {
+  project = detailsProjectRef?.value ?? project;
   const grid = document.createElement("div");
   grid.className = "portrait-grid";
   const character = project.characters?.find((item) => item.id === characterId);
@@ -249,22 +360,25 @@ function renderPortraitGrid(card, project, characterId) {
   };
   card.querySelectorAll(".card[data-choice-id]").forEach((section) => {
     const choiceId = section.dataset.choiceId;
+    const optionRows = [...section.querySelectorAll(".option-row")];
+    if (section.dataset.baseId === "facialHair" && optionRows.length === 0) return;
     synthetic.choices[choiceId] = {
       label: section.querySelector("strong").textContent,
-      options: [...section.querySelectorAll(".option-row")].map((row) => ({
-        id: row.dataset.id || row.querySelector(".option-name").value.toLowerCase().replace(/[^a-z0-9]+/g, "-"),
+      options: optionRows.map((row) => ({
+        id: row.dataset.id,
         label: row.querySelector(".option-name").value,
         code: row.dataset.code || "A1",
       })),
     };
   });
   const spectaclesId = `spectacles_${characterId}`;
-  if (card.querySelector(".character-spectacles")?.value === "yes") {
+  const spectaclesSelect = card.querySelector(".character-spectacles");
+  if (spectaclesSelect?.value === "yes") {
     synthetic.choices[spectaclesId] = {
       label: "Spectacles",
       options: [
-        { id: "no", label: "No", code: "S0" },
-        { id: "yes", label: "Yes", code: "S1" },
+        { id: spectaclesSelect.dataset.noOptionId, label: "No", code: "S0" },
+        { id: spectaclesSelect.dataset.yesOptionId, label: "Yes", code: "S1" },
       ],
     };
   }
@@ -277,29 +391,76 @@ function renderPortraitGrid(card, project, characterId) {
   warning.textContent = `${uploaded} of ${variants.length} uploaded${variants.length > 30 ? " — more than 30 combinations" : ""}`;
   grid.append(warning);
   for (const variant of variants) {
-    const label = document.createElement("label");
-    label.className = "portrait-row";
+    const label = document.createElement("div");
+    label.className = "portrait-row portrait-card";
+    label.dataset.variantKey = variant.key;
     const input = document.createElement("input");
     input.type = "file";
     input.accept = "image/*";
+    input.className = "portrait-file";
     const attributes = Object.entries(variant.options).map(([choiceId, option]) =>
       `${synthetic.choices[choiceId]?.label ?? choiceId}: ${option.label}`,
     ).join(" · ");
     const description = document.createElement("span");
     description.textContent = attributes;
+    const thumbnail = document.createElement("img");
+    thumbnail.className = "portrait-thumbnail";
+    const fileName = document.createElement("span");
+    fileName.className = "portrait-file-name";
+    const current = portraits[variant.key]?.source || portraits[variant.key]?.preview;
+    if (current) {
+      thumbnail.src = `/api/projects/${encodeURIComponent(project.project.slug)}/file?path=${encodeURIComponent(current)}`;
+      fileName.textContent = `Current: ${current.split("/").pop()}`;
+    } else {
+      fileName.textContent = "No portrait uploaded";
+    }
     input.addEventListener("change", async () => {
       const file = input.files?.[0];
+      input.value = "";
       if (!file) return;
+      input.disabled = true;
+      fileName.textContent = `Uploading: ${file.name}`;
+      updatePortraitUploadLock(1);
       try {
-        const uploadedFile = await multipart(`/api/projects/${encodeURIComponent(project.project.slug)}/upload`, file, { folder: "reference" });
-        character.portraits ??= {};
-        character.portraits[variant.key] = { source: uploadedFile.path, dimensions: uploadedFile.dimensions };
-        renderPortraitGrid(card, project, characterId);
+        const uploadedFile = await multipart(
+          `/api/projects/${encodeURIComponent(detailsProjectRef.value.project.slug)}/upload`,
+          file,
+          { folder: "reference" },
+        );
+        const currentCharacter = detailsProjectRef.value.characters?.find((item) => item.id === characterId);
+        if (!currentCharacter) throw new Error(`Character ${characterId} is no longer available.`);
+        currentCharacter.portraits ??= {};
+        const uploadedPortrait = { source: uploadedFile.path, dimensions: uploadedFile.dimensions };
+        currentCharacter.portraits[variant.key] = uploadedPortrait;
+        await saveDraft(detailsProjectRef);
+        const latestCharacter = detailsProjectRef.value.characters?.find((item) => item.id === characterId);
+        if (!latestCharacter) throw new Error(`Character ${characterId} is no longer available.`);
+        if (latestCharacter.portraits?.[variant.key]?.source !== uploadedFile.path) {
+          latestCharacter.portraits ??= {};
+          latestCharacter.portraits[variant.key] = uploadedPortrait;
+          await saveDraft(detailsProjectRef);
+        }
+        document.querySelector("#detailsStatus").textContent = `Portrait uploaded and saved: ${file.name}`;
+        renderPortraitGrid(card, detailsProjectRef.value, characterId);
       } catch (error) {
+        input.disabled = false;
+        fileName.textContent = `Upload failed: ${file.name}`;
         document.querySelector("#detailsStatus").textContent = error.message;
+      } finally {
+        updatePortraitUploadLock(-1);
       }
     });
-    label.append(input, description);
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "remove-inline";
+    remove.textContent = "Remove";
+    remove.addEventListener("click", () => {
+      if (!confirm("Remove this portrait?")) return;
+      const currentCharacter = detailsProjectRef.value.characters?.find((item) => item.id === characterId);
+      delete currentCharacter?.portraits?.[variant.key];
+      renderPortraitGrid(card, detailsProjectRef.value, characterId);
+    });
+    label.append(thumbnail, input, fileName, description, remove);
     grid.append(label);
   }
   card.querySelector(".portrait-grid")?.remove();
@@ -309,15 +470,24 @@ function renderPortraitGrid(card, project, characterId) {
 function addOptionRow(container, option, withColour, project) {
   const row = document.createElement("div");
   row.className = "option-row";
-  row.innerHTML = `<label>Name <input class="option-name"></label>${withColour ? '<label>Colour <input class="option-swatch" type="color"></label>' : '<label>Image <input class="option-image" type="file" accept="image/*"></label>'}<button type="button" class="remove-inline">Remove</button>`;
+  row.innerHTML = `<label>Name <input class="option-name"></label>${withColour ? '<label>Colour <input class="option-swatch" type="color"></label>' : '<label>Image <input class="option-image" type="file" accept="image/*"><img class="option-thumbnail" alt="Option thumbnail"><button type="button" class="remove-option-image">Remove image</button></label>'}<button type="button" class="remove-inline">Remove</button>`;
   row.querySelector(".option-name").value = option.label;
   row.dataset.code = option.code ?? "";
-  row.dataset.id = option.id ?? "";
+  row.dataset.id = option.id || shortId("opt");
   row.dataset.image = option.image ?? "";
   row.dataset.imageDimensions = JSON.stringify(option.imageDimensions ?? {});
   const swatch = row.querySelector(".option-swatch");
   if (swatch) swatch.value = option.swatch || "#ffffff";
   const image = row.querySelector(".option-image");
+  const thumbnail = row.querySelector(".option-thumbnail");
+  const optionFileName = document.createElement("span");
+  optionFileName.className = "option-file-name";
+  if (thumbnail) {
+    thumbnail.after(optionFileName);
+    if (option.image) optionFileName.textContent = `Current: ${option.image.split("/").pop()}`;
+    else optionFileName.textContent = "No image";
+  }
+  if (thumbnail && option.image) thumbnail.src = `/api/projects/${encodeURIComponent(project.project.slug)}/file?path=${encodeURIComponent(option.image)}`;
   if (image) image.addEventListener("change", async () => {
     const file = image.files?.[0];
     if (!file) return;
@@ -325,18 +495,32 @@ function addOptionRow(container, option, withColour, project) {
       const uploaded = await multipart(`/api/projects/${encodeURIComponent(project.project.slug)}/upload`, file, { folder: "reference" });
       row.dataset.image = uploaded.path;
       row.dataset.imageDimensions = JSON.stringify(uploaded.dimensions ?? {});
+      if (thumbnail) {
+        thumbnail.src = URL.createObjectURL(file);
+        optionFileName.textContent = `Selected: ${file.name}`;
+      }
+      await saveDraft(detailsProjectRef);
     } catch (error) {
       document.querySelector("#detailsStatus").textContent = error.message;
     }
   });
-  row.querySelector("button").addEventListener("click", () => row.remove());
+  row.querySelector(".remove-option-image")?.addEventListener("click", async () => {
+    row.dataset.image = "";
+    row.dataset.imageDimensions = "{}";
+    image.value = "";
+    thumbnail.src = "";
+    optionFileName.textContent = "No image";
+    await saveDraft(detailsProjectRef);
+  });
+  row.querySelector(".option-row > .remove-inline").addEventListener("click", () => row.remove());
   container.append(row);
 }
 
 export function updatePageProgress(project) {
   const target = Number(document.querySelector("#targetPages").value) || 0;
-  document.querySelector("#pageProgress").textContent = `${project.pages?.length ?? 0} of ${target} added`;
+  document.querySelector("#pageProgress").textContent = `${getStoryPages(project.pages ?? []).length} of ${target} added`;
 }
+
 
 function collectDetails(project) {
   const characters = [...document.querySelectorAll(".character-row")].map((row) => ({
@@ -344,7 +528,7 @@ function collectDetails(project) {
     label: row.querySelector(".character-label").value,
     gender: row.querySelector(".character-gender").value,
     maxNameLength: Number(row.querySelector(".character-max").value),
-    spectacled: row.querySelector(".character-spectacled").checked,
+    spectacled: false,
     portraits: project.characters?.find((item) => item.id === row.dataset.id)?.portraits ?? {},
   }));
   const formats = {};
@@ -359,7 +543,13 @@ function collectDetails(project) {
     const characterId = characterCard.dataset.characterId;
     const spectacles = characterCard.querySelector(".character-spectacles");
     const character = characters.find((item) => item.id === characterId);
-    if (character) character.spectacled = spectacles.value === "yes";
+    if (character) {
+      character.spectacled = spectacles.value === "yes";
+      character.spectaclesOptionIds = {
+        no: spectacles.dataset.noOptionId,
+        yes: spectacles.dataset.yesOptionId,
+      };
+    }
     characterCard.querySelectorAll(".card[data-choice-id]").forEach((section) => {
       appearanceOptions.push({
         characterId,
@@ -390,7 +580,6 @@ function collectDetails(project) {
     characters,
     formats,
     featured: document.querySelector("#bookFeatured").checked,
-    dedicationPage: document.querySelector("#dedicationPage").checked,
     coverColors: [...document.querySelectorAll(".cover-color-row")].map((row, index) => ({
       id: row.dataset.id || `color${index + 1}`,
       label: row.querySelector(".cover-color-label").value.trim() || `Colour ${index + 1}`,
@@ -402,6 +591,33 @@ function collectDetails(project) {
     })),
     appearanceOptions,
   };
+}
+
+async function saveDraft(projectRef) {
+  return queueProjectSave(projectRef, () => {
+    const form = collectDetails(projectRef.value);
+    const updated = formToProject(projectRef.value, form);
+    updated.targetPageCount = Number(document.querySelector("#targetPages").value) || 10;
+    return updated;
+  });
+}
+
+function queueProjectSave(projectRef, createUpdated) {
+  const revision = ++draftSaveRevision;
+  const save = async () => {
+    const updated = createUpdated();
+    projectRef.value = updated;
+    const saved = await request(`/api/projects/${encodeURIComponent(updated.project.slug)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(updated),
+    });
+    if (revision === draftSaveRevision) projectRef.value = saved;
+    return projectRef.value;
+  };
+  const operation = draftSaveQueue.then(save, save);
+  draftSaveQueue = operation.then(() => undefined, () => undefined);
+  return operation;
 }
 
 function validateDetails() {
@@ -446,33 +662,28 @@ function validateDetails() {
 }
 
 export async function saveDetails(projectRef, callbacks) {
-  if (!validateDetails()) throw new Error("Details: Fix the highlighted fields.");
-  const form = collectDetails(projectRef.value);
-  const updated = formToProject(projectRef.value, form);
-  const dedication = document.querySelector("#dedicationPage").checked;
-  const dedicationPage = updated.pages?.find((page) => page.type === "dedication");
-  if (dedication && !Object.values(dedicationPage?.artVariants ?? {}).length) {
-    throw new Error("Dedication page: Upload one dedication image.");
+  if (activePortraitUploads) {
+    throw new Error("Wait for portrait uploads to finish before saving details.");
   }
-  const discarded = updated.characters.flatMap((character) => {
-    const old = projectRef.value.characters?.find((item) => item.id === character.id)?.portraits ?? {};
-    const next = new Set(getCharacterPortraitVariants(updated, character.id).map(({ key }) => key));
-    return Object.keys(old)
-      .filter((key) => !next.has(key))
-      .map((key) => ({ characterId: character.id, key }));
-  });
-  if (discarded.length && !confirm("Changing appearance choices will discard uploaded portraits. Continue?")) {
-    throw new Error("Details: Appearance change cancelled.");
-  }
-  for (const { characterId, key } of discarded) {
-    const character = updated.characters.find((item) => item.id === characterId);
-    if (character?.portraits) delete character.portraits[key];
-  }
-  updated.targetPageCount = Number(document.querySelector("#targetPages").value) || 10;
-  projectRef.value = await request(`/api/projects/${encodeURIComponent(updated.project.slug)}`, {
-    method: "PUT",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(updated),
+  await queueProjectSave(projectRef, () => {
+    const form = collectDetails(projectRef.value);
+    const updated = formToProject(projectRef.value, form);
+    const discarded = updated.characters.flatMap((character) => {
+      const old = projectRef.value.characters?.find((item) => item.id === character.id)?.portraits ?? {};
+      const next = new Set(getCharacterPortraitVariants(updated, character.id).map(({ key }) => key));
+      return Object.keys(old)
+        .filter((key) => !next.has(key))
+        .map((key) => ({ characterId: character.id, key }));
+    });
+    if (discarded.length && !confirm("Changing appearance choices will discard uploaded portraits. Continue?")) {
+      throw new Error("Details: Appearance change cancelled.");
+    }
+    for (const { characterId, key } of discarded) {
+      const character = updated.characters.find((item) => item.id === characterId);
+      if (character?.portraits) delete character.portraits[key];
+    }
+    updated.targetPageCount = Number(document.querySelector("#targetPages").value) || 10;
+    return updated;
   });
   renderAppearance(projectRef.value);
   callbacks?.status?.("Details saved.");
@@ -480,10 +691,24 @@ export async function saveDetails(projectRef, callbacks) {
 }
 
 export function bindDetails(projectRef, callbacks) {
+  detailsProjectRef = projectRef;
   document.querySelector("#addCharacter").addEventListener("click", () => {
     const input = document.querySelector("#characterCount");
     input.value = String((Number(input.value) || 0) + 1);
     renderCharacters(projectRef.value);
+    const index = projectRef.value.characters?.length ?? 0;
+    projectRef.value.characters ??= [];
+    projectRef.value.characters.push({
+      id: `c${index + 1}`,
+      label: index === 0 ? "Child" : `Character ${index + 1}`,
+      gender: "child",
+      spectacled: false,
+      nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
+      choices: [],
+      portraits: {},
+    });
+    renderAppearance(projectRef.value);
+    saveDraft(projectRef).catch((error) => callbacks.status(error.message));
   });
   document.querySelector("#characterCount").addEventListener("change", () => {
     renderCharacters(projectRef.value);
@@ -494,11 +719,6 @@ export function bindDetails(projectRef, callbacks) {
     const file = event.target.files?.[0];
     if (!file) return;
     try {
-      const uploaded = await multipart(
-        `/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/page-upload`,
-        file,
-        { variant: "dedication", page: 1 },
-      );
       const project = projectRef.value;
       const page = project.pages?.find((item) => item.type === "dedication") ?? {
         id: "page-dedication",
@@ -510,9 +730,17 @@ export function bindDetails(projectRef, callbacks) {
         lines: [],
         storyText: "",
       };
+      const uploaded = await multipart(
+        `/api/projects/${encodeURIComponent(projectRef.value.project.slug)}/page-upload`,
+        file,
+        { variant: "dedication", page: 1, pageId: page.id },
+      );
       page.variantKey = "dedication";
       page.artVariants.dedication = uploaded.path;
       page.printArtVariants.dedication = uploaded.path;
+      page.canvas = uploaded.canvas;
+      page.artDimensions ??= {};
+      page.artDimensions.dedication = { width: uploaded.width, height: uploaded.height };
       project.pages ??= [];
       if (!project.pages.includes(page)) project.pages.unshift(page);
       project.pages.forEach((item, index) => item.number = index + 1);
@@ -522,11 +750,26 @@ export function bindDetails(projectRef, callbacks) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(project),
       });
-      document.querySelector("#dedicationPage").checked = true;
+      document.querySelector("#dedicationThumbnail").src = URL.createObjectURL(file);
       document.querySelector("#detailsStatus").textContent = "Dedication image uploaded.";
     } catch (error) {
       document.querySelector("#detailsStatus").textContent = error.message;
     }
+  });
+  document.querySelector("#removeDedication").addEventListener("click", async () => {
+    const project = projectRef.value;
+    const page = project.pages?.find((item) => item.type === "dedication");
+    if (!page) return;
+    delete page.artVariants.dedication;
+    delete page.printArtVariants.dedication;
+    document.querySelector("#dedicationPageImage").value = "";
+    document.querySelector("#dedicationThumbnail").src = "";
+    projectRef.value = await request(`/api/projects/${encodeURIComponent(project.project.slug)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(project),
+    });
+    document.querySelector("#detailsStatus").textContent = "Dedication image removed.";
   });
   document.querySelector("#saveDetails").addEventListener("click", async () => {
     try {

@@ -5,6 +5,7 @@ import sharp from "sharp";
 import { createChecksums, validateBookPackage } from "./validate.js";
 import {
   fillPattern,
+  createPageCanvas,
   generateCoverPreview,
   generatePortraitPreview,
   generatePreview,
@@ -38,12 +39,14 @@ function makeManifest(project, version, createdAt, contentHash) {
       characterIds: page.characterIds ?? project.characters.map(({ id }) => id),
       variantKey: page.variantKey,
       storyText: page.storyText ?? "",
-      art: "art/preview/{variant}/{page}.webp",
-      printArt: "art/print/{variant}/{page}{ext}",
+      art: "art/preview/{variant}/{pageId}.webp",
+      printArt: "art/print/{variant}/{pageId}{ext}",
       artVariants: page.artVariants,
+      canvas: page.canvas,
+      artDimensions: page.artDimensions,
       printArtVariants: Object.fromEntries(Object.keys(page.artVariants ?? {}).map((key) => [
         key,
-        `art/print/${key}/${page.number}${path.extname(page.artVariants[key]).toLowerCase() || ".jpg"}`,
+        `art/print/${key}/${page.id}${path.extname(page.artVariants[key]).toLowerCase() || ".jpg"}`,
       ])),
       lines: page.lines ?? [],
     })),
@@ -127,7 +130,7 @@ async function writeCoverAssets(project, packageDirectory, sourceFolder, project
     const sourceRelative = normalizeVariantSourcePath(page.artVariants?.[variant], variant, page.number);
     const source = await resolveContainedFile(sourceFolder, sourceRelative);
     const src = `covers/page-${page.number}.webp`;
-    await generatePreview(project, source, path.join(packageDirectory, src));
+    await generatePreview({ ...project, canvas: page.canvas ?? project.canvas }, source, path.join(packageDirectory, src));
     galleryImages.push({ src, alt: `Illustration from ${project.project.title}, page ${page.number}` });
   }
 
@@ -232,10 +235,25 @@ export async function exportBookPackage(project, { version } = {}) {
         }
         const sourceRelative = normalizeVariantSourcePath(page.artVariants[key], key, page.number);
         const source = await resolveContainedFile(sourceFolder, sourceRelative);
-        const preview = path.join(packageDirectory, "art", "preview", key, `${page.number}.webp`);
-        await generatePreview(project, source, preview);
+        const preview = path.join(packageDirectory, "art", "preview", key, `${page.id}.webp`);
+        const dimensions = await generatePreview(project, source, preview);
+        page.artDimensions ??= {};
+        page.artDimensions[key] = dimensions;
+        if (!page.canvas?.sourceDimensions) {
+          const previousCanvas = page.canvas ?? project.canvas;
+          const nextCanvas = createPageCanvas(dimensions, previousCanvas);
+          const verticalScale = nextCanvas.heightPt / previousCanvas.heightPt;
+          for (const line of page.lines ?? []) {
+            if (line.boxPt) {
+              line.boxPt.y *= verticalScale;
+              line.boxPt.h *= verticalScale;
+            }
+            if (Number.isFinite(line.lineHeightPt)) line.lineHeightPt *= verticalScale;
+          }
+          page.canvas = nextCanvas;
+        }
         const extension = path.extname(page.artVariants[key]).toLowerCase() || ".jpg";
-        const print = path.join(packageDirectory, "art", "print", key, `${page.number}${extension}`);
+        const print = path.join(packageDirectory, "art", "print", key, `${page.id}${extension}`);
         await mkdir(path.dirname(print), { recursive: true });
         await copyFile(source, print);
       }
@@ -328,7 +346,7 @@ export async function generateContactSheet(project, packageDirectory, variant) {
   const cells = [];
   for (const [index, page] of project.pages.entries()) {
     const pageVariant = getVariants(project, page)[0]?.key ?? variant;
-    const pageFile = path.join(packageDirectory, "art", "preview", pageVariant, `${page.number}.webp`);
+    const pageFile = path.join(packageDirectory, "art", "preview", pageVariant, `${page.id}.webp`);
     const label = Buffer.from(`<svg width="${cellWidth}" height="38"><rect width="100%" height="100%" fill="#f4edf7"/><text x="14" y="26" font-family="sans-serif" font-size="16" fill="#24152e">Page ${page.number}</text></svg>`);
     const thumbnail = await sharp(pageFile).resize(cellWidth - 24, cellHeight - 52, { fit: "contain" }).png().toBuffer();
     const cell = await sharp({

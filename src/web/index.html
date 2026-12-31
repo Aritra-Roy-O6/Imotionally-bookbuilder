@@ -33,11 +33,16 @@
             <label>Description <textarea id="bookDescription" required></textarea><span id="bookDescriptionError" class="field-error"></span></label>
             <label>Age group <input id="bookAge" required><span id="bookAgeError" class="field-error"></span></label>
             <label>Theme <input id="bookTheme" required><span id="bookThemeError" class="field-error"></span></label>
-            <label class="check-label"><input id="bookIsNew" type="checkbox"> New</label>
-            <label class="check-label"><input id="bookTrending" type="checkbox"> Trending</label>
-            <label class="check-label"><input id="dedicationPage" type="checkbox"> Dedication page</label>
-            <label>Dedication image <input id="dedicationPageImage" type="file" accept="image/*"></label>
+            <label>Dedication image <input id="dedicationPageImage" type="file" accept="image/*"><img id="dedicationThumbnail" class="cover-thumbnail" alt="Dedication thumbnail"><button id="removeDedication" type="button" class="remove-inline">Remove dedication image</button></label>
           </div>
+          <fieldset>
+            <legend>Tags</legend>
+            <div class="form-grid">
+              <label class="check-label"><input id="bookIsNew" type="checkbox"> New</label>
+              <label class="check-label"><input id="bookTrending" type="checkbox"> Trending</label>
+              <label class="check-label"><input id="bookFeatured" type="checkbox"> Featured</label>
+            </div>
+          </fieldset>
           <fieldset>
             <legend>Occasions</legend>
             <div id="occasionTags" class="tag-editor"></div>
@@ -61,7 +66,6 @@
           </fieldset>
           <fieldset>
             <legend>Cover</legend>
-            <label class="check-label"><input id="bookFeatured" type="checkbox"> Featured</label>
             <div id="coverColors"></div>
           </fieldset>
           <fieldset>
@@ -80,11 +84,7 @@
           <h2>Pages</h2>
           <button id="addPage">Add page</button>
         </div>
-        <div id="variantToolbar" class="toolbar variant-toolbar">
-          <label>Variant <select id="variantSelect"></select></label>
-          <fieldset><legend>Characters on page</legend><div id="pageCharacters"></div></fieldset>
-          <div id="missingVariants" role="status"></div>
-        </div>
+        <div id="variantGrid" class="variant-grid"></div>
         <div id="pageUploadPanel" class="card" hidden>
           <h3>Upload page image</h3>
           <fieldset><legend>Characters on page</legend><div id="newPageCharacters"></div></fieldset>
@@ -100,25 +100,37 @@
             <label>Alignment
               <select id="textAlign"><option value="left">Left</option><option value="center">Center</option><option value="right">Right</option></select>
             </label>
+            <label>Line height (pt) <input id="lineHeight" type="number" min="1" step="0.1"></label>
+            <label>Vertical
+              <select id="textValign"><option value="top">Top</option><option value="middle">Middle</option><option value="bottom">Bottom</option></select>
+            </label>
+            <label>X (pt) <input id="boxX" type="number" min="0" step="0.1"></label>
+            <label>Y (pt) <input id="boxY" type="number" min="0" step="0.1"></label>
+            <label>W (pt) <input id="boxW" type="number" min="1" step="0.1"></label>
+            <label>H (pt) <input id="boxH" type="number" min="1" step="0.1"></label>
+            <label class="check-label"><input id="sampleName" type="checkbox"> Sample name</label>
+            <button id="nudgeLeft" type="button">←</button><button id="nudgeUp" type="button">↑</button><button id="nudgeDown" type="button">↓</button><button id="nudgeRight" type="button">→</button>
             <label>Page type <select id="pageType"><option value="story">Story</option></select></label>
             <button id="addTextBox" type="button">Add text box</button>
             <button id="deleteTextBox" type="button">Delete text box</button>
             <div id="insertNameButtons"></div>
           </div>
+          <div id="boxList" class="box-list"></div>
+          <p id="overflowWarning" role="status"></p>
           <div class="editor-grid">
             <div id="editorCanvas" role="application" aria-label="Page text editor"></div>
-            <aside><p>Click the image to add a text box. Drag its handle to move; use its corner to resize. Type directly in a box.</p></aside>
+            <aside><p>Use Add text box to create a box. Drag its handle to move; use its corner to resize. Type directly in a box.</p></aside>
           </div>
           <div class="actions">
             <button id="savePage" type="button">Save page</button>
             <span id="pageStatus" role="status"></span>
           </div>
         </div>
-        <div id="pageCarousel" class="carousel"></div>
       </section>
 
       <footer>
         <button id="pushBook">Push book</button>
+        <progress id="publishProgress" max="100" value="0" hidden></progress>
         <p id="publishStatus" role="status"></p>
       </footer>
     </main>

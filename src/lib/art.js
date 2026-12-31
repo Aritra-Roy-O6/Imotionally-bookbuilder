@@ -11,7 +11,6 @@ import {
 
 const MAX_PREVIEW_LONG_EDGE = 2560;
 const PORTRAIT_PREVIEW_LONG_EDGE = 1024;
-const ASPECT_TOLERANCE = 0.001;
 
 async function orientedDimensions(bytes) {
   const { info } = await sharp(bytes).rotate().toBuffer({ resolveWithObject: true });
@@ -24,6 +23,21 @@ function fillPattern(pattern, values) {
     (result, [key, value]) => result.replaceAll(`{${key}}`, String(value)),
     pattern,
   );
+}
+
+export function createPageCanvas(dimensions, fallback) {
+  const scale = Math.min(1, MAX_PREVIEW_LONG_EDGE / Math.max(dimensions.width, dimensions.height));
+  const widthPx = Math.max(1, Math.round(dimensions.width * scale));
+  const heightPx = Math.max(1, Math.round(dimensions.height * scale));
+  const widthPt = fallback.widthPt;
+  return {
+    ...fallback,
+    widthPx,
+    heightPx,
+    widthPt,
+    heightPt: Number(((widthPt * heightPx) / widthPx).toFixed(3)),
+    sourceDimensions: { width: dimensions.width, height: dimensions.height },
+  };
 }
 
 async function resolveContainedFile(root, relative) {
@@ -42,18 +56,18 @@ async function resolveContainedFile(root, relative) {
 
 export async function scanProjectArt(project) {
   const sourceFolder = await resolveSourceFolder(project);
-  const pattern = project.artSource?.sourcePattern ?? "{variant}/{variant}/{page}.jpg";
+  const pattern = project.artSource?.sourcePattern ?? "{variant}/{variant}/{pageId}.jpg";
   const expected = getVariants(project).flatMap(({ key, options }) =>
     project.pages.map((page) => ({ key, options, page })),
   );
   return Promise.all(expected.map(async ({ key, options, page }) => {
-      const relative = fillPattern(pattern, { variant: key, page: page.number });
+      const relative = fillPattern(pattern, { variant: key, page: page.number, pageId: page.id });
       try {
         const file = await resolveContainedFile(sourceFolder, relative);
         const dimensions = await orientedDimensions(await readFile(file));
-        const expectedAspect = project.canvas.widthPx / project.canvas.heightPx;
-        const actualAspect = dimensions.width / dimensions.height;
-        const aspectMatches = Math.abs(actualAspect - expectedAspect) <= ASPECT_TOLERANCE;
+        const longEdge = Math.max(dimensions.width, dimensions.height);
+        const scale = Math.min(1, MAX_PREVIEW_LONG_EDGE / longEdge);
+        const expectedWidth = Math.max(1, Math.round(dimensions.width * scale));
         return {
           variant: key,
           options,
@@ -63,15 +77,12 @@ export async function scanProjectArt(project) {
           present: true,
           width: dimensions.width,
           height: dimensions.height,
-          expectedWidth: project.canvas.widthPx,
-          aspectMatches,
-          needsResize: dimensions.width !== project.canvas.widthPx,
-          warning:
-            !aspectMatches
-              ? `Aspect ratio ${metadata.width}/${metadata.height} differs from canvas ${expectedAspect}.`
-              : metadata.width !== project.canvas.widthPx
-                ? `Preview will be resized to ${project.canvas.widthPx} pixels wide.`
-                : "",
+          expectedWidth,
+          aspectMatches: true,
+          needsResize: longEdge > MAX_PREVIEW_LONG_EDGE,
+          warning: longEdge > MAX_PREVIEW_LONG_EDGE
+            ? `Preview will be scaled down to fit within ${MAX_PREVIEW_LONG_EDGE} pixels.`
+            : "",
         };
       } catch (error) {
         return {
@@ -83,7 +94,7 @@ export async function scanProjectArt(project) {
           present: false,
           width: null,
           height: null,
-          expectedWidth: project.canvas.widthPx,
+          expectedWidth: (page.canvas ?? project.canvas).widthPx,
           aspectMatches: false,
           needsResize: false,
           warning: error.code === "ENOENT" ? "Artwork file is missing." : error.message,
@@ -112,22 +123,17 @@ export async function generatePreview(project, sourceFile, destination) {
   await mkdir(path.dirname(destination), { recursive: true });
   const bytes = await readFile(sourceFile);
   const dimensions = await orientedDimensions(bytes);
-  const expectedAspect = project.canvas.widthPx / project.canvas.heightPx;
-  const actualAspect = dimensions.width / dimensions.height;
-  if (
-    Math.abs(actualAspect - expectedAspect) > ASPECT_TOLERANCE
-  ) {
-    throw new Error(`Artwork aspect ratio does not match the configured canvas: ${sourceFile}`);
-  }
   await sharp(bytes)
     .rotate()
     .resize({
-      width: project.canvas.widthPx,
-      height: project.canvas.heightPx,
-      fit: "fill",
+      width: MAX_PREVIEW_LONG_EDGE,
+      height: MAX_PREVIEW_LONG_EDGE,
+      fit: "inside",
+      withoutEnlargement: true,
     })
     .webp({ quality: 88, effort: 5 })
     .toFile(destination);
+  return dimensions;
 }
 
 export async function generateCoverPreview(sourceFile, destination) {
@@ -218,7 +224,9 @@ export async function importProjectPreviews(project, rows) {
       row.variant,
       `${row.page}.webp`,
     );
-    await generatePreview(project, source, destination);
+    const page = project.pages.find((item) => item.id === row.pageId) ??
+      project.pages.find((item) => item.number === row.page);
+    await generatePreview({ ...project, canvas: page?.canvas ?? project.canvas }, source, destination);
     results.push({
       variant: row.variant,
       page: row.page,

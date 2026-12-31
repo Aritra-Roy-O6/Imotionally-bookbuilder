@@ -45,8 +45,8 @@ export function getVariants(manifest, page) {
   return combinations.map((parts) => ({
     key: parts.map(({ characterId, option }) =>
       multipleCharacters && characterId
-        ? `${characterId}-${option.code}`
-        : page?.keyByOptionId ? option.id : option.code,
+        ? `${characterId}-${option.id ?? option.code}`
+        : option.id ?? option.code,
     ).join(manifest.variants.separator),
     options: Object.fromEntries(parts.map(({ choiceId, characterId, option }) => [
       multipleCharacters && characterId
@@ -64,14 +64,32 @@ export function getCharacterPortraitVariants(manifest, characterId) {
   });
 }
 
+export function variantLabel(manifest, options) {
+  const entries = Object.entries(options ?? {});
+  if (!entries.length) return "Default";
+  return entries.map(([choiceKey, option]) => {
+    const dot = choiceKey.indexOf(".");
+    const characterId = dot >= 0 ? choiceKey.slice(0, dot) : "";
+    const choiceId = dot >= 0 ? choiceKey.slice(dot + 1) : choiceKey;
+    const character = manifest.characters?.find((item) => item.id === characterId);
+    const choice = manifest.choices?.[choiceId]?.label;
+    const prefix = character ? `${character.label} ${choice ?? choiceId}` : choice ?? choiceId;
+    return `${prefix}: ${option.label}`;
+  }).join(" · ");
+}
+
 export function getExpectedArtFiles(manifest) {
   return manifest.pages.flatMap((page) => {
     const keys = page.variantKey
       ? [page.variantKey]
       : getVariants(manifest, page).map(({ key }) => key);
     return keys.flatMap((key) => [
-      `art/preview/${key}/${page.number}.webp`,
-      page.printArtVariants?.[key] ?? `art/print/${key}/${page.number}.jpg`,
+      `art/preview/${key}/${page.id}.webp`,
+      page.printArtVariants?.[key] ?? `art/print/${key}/${page.id}.jpg`,
     ]);
   });
+}
+
+export function getStoryPages(pages = []) {
+  return pages.filter((page) => page.type !== "dedication");
 }

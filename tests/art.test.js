@@ -1,9 +1,9 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
-import { compareImages } from "../src/lib/art.js";
+import { compareImages, generatePreview } from "../src/lib/art.js";
 
 const temporaryDirectories = [];
 
@@ -35,5 +35,23 @@ describe("reference pixel comparison", () => {
     const canvas = { widthPx: 4, heightPx: 2 };
     expect((await compareImages(reference, identical, canvas)).meanDifferencePercent).toBe(0);
     expect((await compareImages(reference, changed, canvas)).meanDifferencePercent).toBe(100);
+  });
+
+  it("preserves arbitrary artwork aspect ratios in previews", async () => {
+    const directory = await mkdtemp(path.join(os.tmpdir(), "book-art-"));
+    temporaryDirectories.push(directory);
+    const source = path.join(directory, "portrait.png");
+    const preview = path.join(directory, "preview.webp");
+    await sharp({
+      create: { width: 2, height: 5, channels: 3, background: "#ffffff" },
+    }).png().toFile(source);
+
+    await expect(generatePreview(
+      { canvas: { widthPx: 16, heightPx: 9 } },
+      source,
+      preview,
+    )).resolves.toEqual({ width: 2, height: 5 });
+    const metadata = await sharp(await readFile(preview)).metadata();
+    expect([metadata.width, metadata.height]).toEqual([2, 5]);
   });
 });

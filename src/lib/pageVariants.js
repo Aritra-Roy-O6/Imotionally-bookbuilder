@@ -1,3 +1,17 @@
+export function renumberStoryPages(pages = []) {
+  let number = 1;
+  let changed = false;
+  for (const page of pages ?? []) {
+    if (page.type === "dedication") continue;
+    if (page.number !== number) {
+      page.number = number;
+      changed = true;
+    }
+    number += 1;
+  }
+  return changed;
+}
+
 export function normalizeProjectPages(pages) {
   const logical = new Map();
   for (const page of pages ?? []) {

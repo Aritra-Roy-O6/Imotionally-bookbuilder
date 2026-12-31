@@ -5,6 +5,10 @@ export const slugify = (value) =>
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
 
+export function shortId(prefix = "opt") {
+    return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+}
+
 export function createDefaultProject(slug) {
   const safeSlug = slugify(slug);
   return {
@@ -47,20 +51,28 @@ export function createDefaultProject(slug) {
       gender: "child",
       spectacled: false,
       nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
-      choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
+      choices: ["hairColor", "skinColor", "hairstyles", "spectacles"],
     }],
     choices: {
       hairColor: { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
       skinColor: { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
       hairstyles: { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] },
-      facialHair: { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] },
       spectacles: { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] },
     },
-    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
-    pages: [],
+    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles"], separator: "_" },
+    pages: [{
+      id: "page-dedication",
+      number: 1,
+      type: "dedication",
+      characterIds: [],
+      artVariants: {},
+      printArtVariants: {},
+      lines: [],
+      storyText: "",
+    }],
     artSource: {
       sourceFolder: "source/art/original",
-      sourcePattern: "{variant}/{variant}/{page}.jpg",
+      sourcePattern: "{variant}/{variant}/{pageId}.jpg",
       maxPreviewWidth: 1280,
       galleryPageNumbers: [],
     },
@@ -92,11 +104,12 @@ export function formToProject(existing, form) {
     const choiceId = choice.id || (characterId
       ? `${choice.baseId ?? "appearance"}_${characterId}`
       : `appearance${index + 1}`);
+    if (choice.baseId === "facialHair" && !choice.choices.length) return;
     choices[choiceId] = {
       label: choice.name.trim() || "Appearance",
       options: choice.choices.length
         ? choice.choices.map((option, optionIndex) => ({
-            id: option.id || slugify(option.label) || `option-${optionIndex + 1}`,
+            id: option.id || shortId("opt"),
             label: option.label.trim(),
             code: option.code || `${String.fromCharCode(65 + index)}${optionIndex + 1}`,
             swatch: option.swatch || undefined,
@@ -114,11 +127,20 @@ export function formToProject(existing, form) {
       .map(({ choiceId }) => choiceId);
     const spectaclesId = `spectacles_${character.id}`;
     if (character.spectacled) {
+      const previousSpectacles = existing.choices?.[spectaclesId] ?? existing.choices?.spectacles;
+      const optionId = (code, label) => {
+        const suppliedId = form.characters.find((entry) => entry.id === character.id)
+          ?.spectaclesOptionIds?.[code === "S0" ? "no" : "yes"];
+        const previous = previousSpectacles?.options?.find((option) => option.code === code);
+        const labelId = label.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+        const candidate = suppliedId ?? previous?.id;
+        return candidate && candidate !== labelId ? candidate : shortId("opt");
+      };
       choices[spectaclesId] = {
         label: "Spectacles",
         options: [
-          { id: "no", label: "No", code: "S0" },
-          { id: "yes", label: "Yes", code: "S1" },
+          { id: optionId("S0", "No"), label: "No", code: "S0" },
+          { id: optionId("S1", "Yes"), label: "Yes", code: "S1" },
         ],
       };
       own.push(spectaclesId);
@@ -155,7 +177,6 @@ export function formToProject(existing, form) {
       formats,
       coverColors: form.coverColors,
       featured: form.featured,
-      dedicationPage: form.dedicationPage,
       coverImage: existing.project.coverImage || "covers/cover.webp",
       galleryImages: existing.project.galleryImages || [],
     },

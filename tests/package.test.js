@@ -4,9 +4,19 @@ import path from "node:path";
 import sharp from "sharp";
 import { afterEach, describe, expect, it } from "vitest";
 import { createChecksums, validateBookPackage } from "../src/lib/validate.js";
-import { getExpectedArtFiles, getVariants } from "../src/lib/variants.js";
+import { getExpectedArtFiles, getStoryPages, getVariants } from "../src/lib/variants.js";
 
 const packageDirs = [];
+
+describe("story pages", () => {
+  it("excludes the dedication page from story-page counts", () => {
+    expect(getStoryPages([
+      { id: "dedication", type: "dedication" },
+      { id: "story-1", type: "story" },
+      { id: "legacy-story" },
+    ]).map(({ id }) => id)).toEqual(["story-1", "legacy-story"]);
+  });
+});
 
 afterEach(async () => {
   await new Promise((resolve) => setTimeout(resolve, 50));
@@ -16,14 +26,14 @@ afterEach(async () => {
 async function makePackage() {
   const directory = await mkdtemp(path.join(os.tmpdir(), "book-package-"));
   packageDirs.push(directory);
-  await mkdir(path.join(directory, "art", "preview", "H1_S1"), { recursive: true });
-  await mkdir(path.join(directory, "art", "print", "H1_S1"), { recursive: true });
+  await mkdir(path.join(directory, "art", "preview", "bob_light"), { recursive: true });
+  await mkdir(path.join(directory, "art", "print", "bob_light"), { recursive: true });
   await mkdir(path.join(directory, "covers"), { recursive: true });
   const png = await sharp({
     create: { width: 4, height: 2, channels: 3, background: "#ffffff" },
   }).png().toBuffer();
-  await sharp(png).webp().toFile(path.join(directory, "art", "preview", "H1_S1", "1.webp"));
-  await writeFile(path.join(directory, "art", "print", "H1_S1", "1.jpg"), png);
+  await sharp(png).webp().toFile(path.join(directory, "art", "preview", "bob_light", "page-1.webp"));
+  await writeFile(path.join(directory, "art", "print", "bob_light", "page-1.jpg"), png);
   await sharp(png).webp().toFile(path.join(directory, "covers", "cover.webp"));
   await mkdir(path.join(directory, "report"), { recursive: true });
   await writeFile(path.join(directory, "report", "validation.json"), "{}");
@@ -65,6 +75,7 @@ async function makePackage() {
     },
     variants: { keyOrder: ["hair", "skin"], separator: "_" },
     pages: [{
+      id: "page-1",
       id: "page-1",
       number: 1,
       art: "art/preview/{variant}/{page}.webp",
@@ -130,9 +141,70 @@ describe("book package validation", () => {
     expect(await validateBookPackage(directory)).toEqual([]);
   });
 
+  it("allows dedication and story pages to share a number but rejects duplicate story numbers", async () => {
+    const { directory, manifest } = await makePackage();
+    manifest.pages.unshift({
+      ...structuredClone(manifest.pages[0]),
+      id: "dedication-page",
+      type: "dedication",
+      variantKey: "dedication",
+      characterIds: [],
+      lines: [],
+    });
+
+    const dedicationIssues = await validateBookPackage(directory, manifest);
+    expect(dedicationIssues.some((issue) => issue.message.includes("Duplicate page number"))).toBe(false);
+
+    manifest.pages.push({ ...structuredClone(manifest.pages[1]), id: "story-page-duplicate" });
+    const duplicateStoryIssues = await validateBookPackage(directory, manifest);
+    expect(duplicateStoryIssues.some((issue) => issue.message.includes('Duplicate page number "1"'))).toBe(true);
+  });
+
+  it("validates page previews against that page's image-derived canvas", async () => {
+    const { directory, manifest } = await makePackage();
+    manifest.canvas = {
+      ...manifest.canvas,
+      widthPx: 2,
+      heightPx: 2,
+      widthPt: 2,
+      heightPt: 2,
+    };
+    manifest.pages[0].canvas = {
+      ...manifest.canvas,
+      widthPx: 4,
+      heightPx: 2,
+      widthPt: 2,
+      heightPt: 1,
+      sourceDimensions: { width: 400, height: 200 },
+    };
+    await writeFile(path.join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
+    await writeFile(
+      path.join(directory, "checksums.json"),
+      JSON.stringify(await createChecksums(directory), null, 2),
+    );
+
+    expect(await validateBookPackage(directory)).toEqual([]);
+  });
+
+  it("accepts a page variant whose aspect ratio differs from the book canvas", async () => {
+    const { directory, manifest } = await makePackage();
+    const portrait = await sharp({
+      create: { width: 2, height: 4, channels: 3, background: "#ffffff" },
+    }).webp().toBuffer();
+    await writeFile(path.join(directory, "art", "preview", "bob_light", "page-1.webp"), portrait);
+    manifest.pages[0].artDimensions = { bob_light: { width: 2, height: 4 } };
+    await writeFile(path.join(directory, "manifest.json"), JSON.stringify(manifest, null, 2));
+    await writeFile(
+      path.join(directory, "checksums.json"),
+      JSON.stringify(await createChecksums(directory), null, 2),
+    );
+
+    expect(await validateBookPackage(directory)).toEqual([]);
+  });
+
   it("rejects a file with a modified checksum", async () => {
     const { directory } = await makePackage();
-    const file = path.join(directory, "art", "print", "H1_S1", "1.jpg");
+    const file = path.join(directory, "art", "print", "bob_light", "page-1.jpg");
     await writeFile(file, Buffer.from("changed"));
     expect((await validateBookPackage(directory)).some((issue) => issue.message.includes("checksum"))).toBe(true);
   });

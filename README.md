@@ -39,7 +39,7 @@ Open `http://127.0.0.1:4177`. Create a project or open an existing workspace pro
 When a package is published, public artwork and fonts are stored below:
 
 ```text
-books/{slug}/v{version}/art/preview/{variant}/{page}.webp
+books/{slug}/v{version}/art/preview/{variant}/{page-id}.webp
 books/{slug}/v{version}/covers/cover.webp
 books/{slug}/v{version}/fonts/{font-id}-{web|print}.{ext}
 books/{slug}/v{version}/manifest.json
@@ -48,7 +48,7 @@ books/{slug}/v{version}/manifest.json
 Print masters remain private below:
 
 ```text
-private/books/{slug}/v{version}/art/print/{variant}/{page}.jpg
+private/books/{slug}/v{version}/art/print/{variant}/{page-id}.{ext}
 private/books/{slug}/v{version}/covers/print/{cover}.{ext}
 ```
 
@@ -85,9 +85,48 @@ The first entry is the default. Public storefront URLs use `frontImage`/`backIma
 
 The variant key is built from stable option IDs by the shared `variants.js` character-portrait function. The storefront should use `preview` for display and must not expose `print`.
 
-Firestore page documents `pages/{slug}_v{version}_{number}` contain `bookId`, `version`, `number`, `type`, `characterIds`, `storyText`, `lines`, and `variants`. Each `variants` entry contains `previewPath` and `printPath`.
+Firestore page documents `pages/{slug}_v{version}_{page-id}` contain `bookId`, `pageId`, `version`, `number`, `type`, `characterIds`, `storyText`, `lines`, `canvas`, `artDimensions`, and `variants`. Story pages are numbered sequentially from 1; the dedication page is excluded from that sequence and from `pageCount`. Artwork remains associated with the stable `pageId` when pages are reordered or renumbered. A page's canvas is derived from its first uploaded image; legacy pages infer it from their first source image during export. Every variant may use any aspect ratio, and its source dimensions are stored separately. Previews preserve each source's proportions. Each `variants` entry contains `previewPath` and `printPath`.
 
 The storefront should read public assets from these paths and must not expose or read the private print paths.
+
+Final storefront sample:
+
+```text
+Storage public: books/demo/v7/art/preview/fair-black-bob-no/page-42.webp
+Storage private: private/books/demo/v7/art/print/fair-black-bob-no/page-42.png
+Firestore books/demo:
+{
+  "currentVersion": 7,
+  "basePath": "books/demo/v7",
+  "status": "published",
+  "published": true
+}
+Firestore pages/demo_v7_page-42:
+{
+  "bookId": "demo",
+  "version": 7,
+  "pageId": "page-42",
+  "number": 42,
+  "canvas": {
+    "kind": "page",
+    "widthPx": 2560,
+    "heightPx": 1280,
+    "widthPt": 1280,
+    "heightPt": 640,
+    "safeMarginPt": 32,
+    "sourceDimensions": { "width": 8500, "height": 4250 }
+  },
+  "artDimensions": {
+    "fair-black-bob-no": { "width": 8500, "height": 4250 }
+  },
+  "variants": {
+    "fair-black-bob-no": {
+      "previewPath": "books/demo/v7/art/preview/fair-black-bob-no/page-42.webp",
+      "printPath": "private/books/demo/v7/art/print/fair-black-bob-no/page-42.png"
+    }
+  }
+}
+```
 
 ## Checks
 

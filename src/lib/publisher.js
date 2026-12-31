@@ -1,6 +1,56 @@
 import path from "node:path";
 import { readFile } from "node:fs/promises";
-import { getVariants } from "./variants.js";
+import { getStoryPages, getVariants } from "./variants.js";
+
+export function stripUndefined(value) {
+  if (Array.isArray(value)) return value.map(stripUndefined);
+  if (!value || typeof value !== "object") return value;
+  return Object.fromEntries(Object.entries(value)
+    .filter(([, entry]) => entry !== undefined)
+    .map(([key, entry]) => [key, stripUndefined(entry)]));
+}
+
+export function buildFirestoreBookData(book, canvas, fonts, characters, choices, variants, nextVersion, base, serverTimestamp) {
+  return stripUndefined({
+    ...book,
+    canvas,
+    fonts,
+    characters,
+    choices,
+    variants,
+    coverDimensions: book.coverDimensions,
+    pageCount: 0,
+    currentVersion: nextVersion,
+    basePath: base,
+    status: "published",
+    published: true,
+    updatedAt: serverTimestamp,
+  });
+}
+
+export function buildFirestorePageData(bookId, version, base, manifest, page) {
+  const variantsForPage = page.type === "dedication"
+    ? getVariants(manifest, { characterIds: manifest.characters.map(({ id }) => id) })
+    : getVariants(manifest, page);
+  const sourceVariant = page.variantKey ?? "dedication";
+  const fill = (key, ext) => `${key}/${page.id}.${ext}`;
+  return stripUndefined({
+    bookId,
+    pageId: page.id,
+    version,
+    number: page.number,
+    type: page.type ?? "story",
+    characterIds: page.characterIds ?? [],
+    storyText: page.storyText ?? "",
+    lines: page.lines,
+    canvas: page.canvas ?? manifest.canvas,
+    artDimensions: page.artDimensions,
+    variants: Object.fromEntries(variantsForPage.map(({ key }) => [key, {
+      previewPath: `${base}/art/preview/${fill(page.type === "dedication" ? sourceVariant : key, "webp")}`,
+      printPath: `private/${base}/${page.printArtVariants?.[sourceVariant] ?? `art/print/${fill(page.type === "dedication" ? sourceVariant : key, "jpg")}`}`,
+    }])),
+  });
+}
 
 export async function publishPackage(packageDir, options = {}) {
   const adapter = options.adapter ?? "firebase";
@@ -47,25 +97,10 @@ export async function publishFirebase(packageDir) {
     await bucket.upload(path.join(packageDir, file), { destination: `${prefix}/${file}` });
   }
 
-  const pageWrites = pages.map((page) => {
-    const fill = (key, ext) => `${key}/${page.number}.${ext}`;
-    const variantsForPage = page.type === "dedication"
-      ? getVariants(manifest, { characterIds: manifest.characters.map(({ id }) => id) })
-      : getVariants(manifest, page);
-    const sourceVariant = page.variantKey ?? "dedication";
-    return {
-      ref: db.collection("pages").doc(`${book.slug}_v${nextVersion}_${page.number}`),
-      data: {
-      bookId: book.slug, version: nextVersion, number: page.number,
-      type: page.type ?? "story", characterIds: page.characterIds ?? [],
-      storyText: page.storyText ?? "", lines: page.lines,
-      variants: Object.fromEntries(variantsForPage.map(({ key }) => [key, {
-        previewPath: `${base}/art/preview/${fill(page.type === "dedication" ? sourceVariant : key, "webp")}`,
-        printPath: `private/${base}/${page.printArtVariants?.[sourceVariant] ?? `art/print/${fill(page.type === "dedication" ? sourceVariant : key, "jpg")}`}`,
-      }])),
-      },
-    };
-  });
+  const pageWrites = pages.map((page) => ({
+    ref: db.collection("pages").doc(`${book.slug}_v${nextVersion}_${page.id}`),
+    data: buildFirestorePageData(book.slug, nextVersion, base, manifest, page),
+  }));
   for (let index = 0; index < pageWrites.length; index += 500) {
     const batch = db.batch();
     for (const write of pageWrites.slice(index, index + 500)) {
@@ -73,11 +108,11 @@ export async function publishFirebase(packageDir) {
     }
     await batch.commit();
   }
-  await bookRef.set({
-    ...book, canvas, fonts, characters, choices, variants,
-    coverDimensions: book.coverDimensions,
-    pageCount: pages.length, currentVersion: nextVersion, basePath: base,
-    status: "published", published: true, updatedAt: FieldValue.serverTimestamp(),
-  });
+  const bookData = buildFirestoreBookData(
+    book, canvas, fonts, characters, choices, variants, nextVersion, base,
+    FieldValue.serverTimestamp(),
+  );
+  bookData.pageCount = getStoryPages(pages).length;
+  await bookRef.set(bookData);
   return { adapter: "firebase", slug: book.slug, version: nextVersion };
 }

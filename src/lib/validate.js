@@ -3,7 +3,7 @@ import { readdir, readFile, realpath } from "node:fs/promises";
 import path from "node:path";
 import sharp from "sharp";
 import { BookPackageManifestSchema } from "./schema/bookPackage.js";
-import { getCharacterPortraitVariants, getExpectedArtFiles, getVariants } from "./variants.js";
+import { getCharacterPortraitVariants, getExpectedArtFiles, getStoryPages, getVariants, variantLabel } from "./variants.js";
 
 const ASPECT_TOLERANCE = 0.001;
 const MAX_PREVIEW_LONG_EDGE = 2560;
@@ -54,7 +54,15 @@ function validateSemantics(manifest, issues) {
   uniqueness(manifest.characters, (item) => item.id, "character ID", issues, "characters");
   uniqueness(manifest.fonts, (item) => item.id, "font ID", issues, "fonts");
   uniqueness(manifest.pages, (item) => item.id, "page ID", issues, "pages");
-  uniqueness(manifest.pages, (item) => String(item.number), "page number", issues, "pages");
+  const storyPageNumbers = new Set();
+  manifest.pages.forEach((page, index) => {
+    if (page.type === "dedication") return;
+    const number = String(page.number);
+    if (storyPageNumbers.has(number)) {
+      addIssue(issues, "error", `pages[${index}]`, `Duplicate page number "${number}".`);
+    }
+    storyPageNumbers.add(number);
+  });
   uniqueness(manifest.book.coverColors, (item) => item.id, "cover color ID", issues, "book.coverColors");
 
   const characterIds = new Set(manifest.characters.map(({ id }) => id));
@@ -110,6 +118,7 @@ function validateSemantics(manifest, issues) {
       addIssue(issues, "error", `pages[${pageIndex}].lines`, "Dedication pages must not contain text boxes.");
     }
     const lines = page.lines;
+    const canvas = page.canvas ?? manifest.canvas;
     uniqueness(lines, (line) => line.id, "line ID", issues, `pages[${pageIndex}].lines`);
     lines.forEach((line, lineIndex) => {
       if (!fontIds.has(line.fontId)) {
@@ -117,7 +126,7 @@ function validateSemantics(manifest, issues) {
       }
       const right = line.boxPt.x + line.boxPt.w;
       const bottom = line.boxPt.y + line.boxPt.h;
-      if (right > manifest.canvas.widthPt || bottom > manifest.canvas.heightPt) {
+      if (right > canvas.widthPt || bottom > canvas.heightPt) {
         addIssue(issues, "error", `pages[${pageIndex}].lines[${lineIndex}].boxPt`, "Text box falls outside the canvas.");
       }
       for (const match of line.template.matchAll(tokenPattern)) {
@@ -142,14 +151,20 @@ export function validatePush(project) {
   if (!Number.isSafeInteger(target) || target < 1) {
     throw new Error("Page count: Enter a positive target page count.");
   }
-  if ((project.pages?.length ?? 0) !== target) {
-    throw new Error(`Page count: Expected exactly ${target} page(s), but found ${project.pages?.length ?? 0}.`);
+  const storyPageCount = getStoryPages(project.pages ?? []).length;
+  if (storyPageCount !== target) {
+    throw new Error(`Page count: Expected exactly ${target} story page(s), but found ${storyPageCount}.`);
+  }
+  const dedication = project.pages?.find((page) => page.type === "dedication");
+  if (!dedication) throw new Error("Dedication page: Every book must contain one dedication page.");
+  if (!Object.values(dedication.artVariants ?? {}).length) {
+    throw new Error("Dedication page: Upload one dedication image.");
   }
   for (const page of project.pages ?? []) {
     const variants = getVariants(project, page);
     const missing = variants.filter(({ key }) => !page.artVariants?.[key]);
     if (missing.length) {
-      throw new Error(`Page ${page.number}: Missing variants: ${missing.map(({ key }) => key).join(", ")}.`);
+      throw new Error(`Page ${page.number}: Missing variants: ${missing.map(({ options }) => variantLabel(project, options)).join(", ")}.`);
     }
     for (const character of project.characters ?? []) {
       const portraits = character.portraits ?? {};
@@ -179,14 +194,15 @@ export function validatePage(project, pageId) {
     }
     const right = line.boxPt.x + line.boxPt.w;
     const bottom = line.boxPt.y + line.boxPt.h;
-    if (right > project.canvas.widthPt || bottom > project.canvas.heightPt) {
+    const canvas = page.canvas ?? project.canvas;
+    if (right > canvas.widthPt || bottom > canvas.heightPt) {
       issues.push({ severity: "error", path: `lines.${line.id}.boxPt`, message: "Text box falls outside the canvas." });
     }
   }
   const variants = getVariants(project, page);
   const missing = variants.filter(({ key }) => !page.artVariants?.[key]);
   if (missing.length) {
-    issues.push({ severity: "error", path: "artVariants", message: `Missing variants: ${missing.map(({ key }) => key).join(", ")}.` });
+    issues.push({ severity: "error", path: "artVariants", message: `Missing variants: ${missing.map(({ options }) => variantLabel(manifest, options)).join(", ")}.` });
   }
   return issues;
 }
@@ -213,20 +229,31 @@ async function validateFiles(packageDir, manifest, issues) {
     }
   });
 
-  for (const relative of [
-    ...getExpectedArtFiles(manifest).filter((file) => file.startsWith("art/preview/")),
-  ]) {
+  const pagePreviews = manifest.pages.flatMap((page) => {
+    const keys = page.variantKey
+      ? [page.variantKey]
+      : getVariants(manifest, page).map(({ key }) => key);
+    return keys.map((key) => ({
+      relative: `art/preview/${key}/${page.id}.webp`,
+      dimensions: page.artDimensions?.[key] ??
+        page.canvas?.sourceDimensions ??
+        (page.canvas
+          ? { width: page.canvas.widthPx, height: page.canvas.heightPx }
+          : { width: manifest.canvas.widthPx, height: manifest.canvas.heightPx }),
+    }));
+  });
+  for (const { relative, dimensions } of pagePreviews) {
     if (!fileSet.has(relative)) continue;
     try {
       const file = await resolvePackageFile(packageDir, relative);
       const metadata = await sharp(await readFile(file)).metadata();
-      if (metadata.width !== manifest.canvas.widthPx) {
-        addIssue(issues, "error", relative, `Image width must be exactly ${manifest.canvas.widthPx}px.`);
-      }
       const actualAspect = metadata.width / metadata.height;
-      const expectedAspect = manifest.canvas.widthPx / manifest.canvas.heightPx;
+      const expectedAspect = dimensions.width / dimensions.height;
+      if (Math.max(metadata.width, metadata.height) > MAX_PREVIEW_LONG_EDGE) {
+        addIssue(issues, "error", relative, `Image long edge must be at most ${MAX_PREVIEW_LONG_EDGE}px.`);
+      }
       if (!metadata.width || !metadata.height || Math.abs(actualAspect - expectedAspect) > ASPECT_TOLERANCE) {
-        addIssue(issues, "error", relative, "Image aspect ratio must match the package canvas.");
+        addIssue(issues, "error", relative, "Preview aspect ratio must match its source image dimensions.");
       }
 
       for (const [side, relative, dimensions] of [

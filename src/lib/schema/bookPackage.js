@@ -18,6 +18,19 @@ const imageReference = z.object({
   alt: z.string().min(1).max(300),
 }).strict();
 
+const canvasSchema = z.object({
+  kind: z.enum(["spread", "page"]),
+  widthPx: z.number().int().positive(),
+  heightPx: z.number().int().positive(),
+  widthPt: z.number().finite().positive(),
+  heightPt: z.number().finite().positive(),
+  safeMarginPt: z.number().finite().nonnegative(),
+  sourceDimensions: z.object({
+    width: z.number().int().positive(),
+    height: z.number().int().positive(),
+  }).strict().optional(),
+}).strict();
+
 const choiceOption = z.object({
   id: z.string().regex(/^[a-z][a-z0-9_-]*$/i),
   label: z.string().min(1).max(120),
@@ -101,14 +114,7 @@ export const BookPackageManifestSchema = z.object({
     }).strict().optional(),
     galleryImages: z.array(imageReference),
   }).strict(),
-  canvas: z.object({
-    kind: z.enum(["spread", "page"]),
-    widthPx: z.number().int().positive(),
-    heightPx: z.number().int().positive(),
-    widthPt: z.number().finite().positive(),
-    heightPt: z.number().finite().positive(),
-    safeMarginPt: z.number().finite().nonnegative(),
-  }).strict(),
+  canvas: canvasSchema,
   fonts: z.array(z.object({
     id: z.string().regex(/^[a-z][a-z0-9_-]*$/i),
     family: z.string().regex(/^[A-Za-z0-9 -]{1,120}$/),
@@ -155,6 +161,11 @@ export const BookPackageManifestSchema = z.object({
     printArt: relativePath,
     artVariants: z.record(z.string().min(1), relativePath).optional(),
     printArtVariants: z.record(z.string().min(1), relativePath).optional(),
+    canvas: canvasSchema.optional(),
+    artDimensions: z.record(z.string().min(1), z.object({
+      width: z.number().int().positive(),
+      height: z.number().int().positive(),
+    }).strict()).optional(),
     lines: z.array(textLine),
   }).strict()).min(1),
   build: z.object({

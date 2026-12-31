@@ -17,6 +17,7 @@ import {
 } from "../lib/project.js";
 import {
   compareImages,
+  createPageCanvas,
   getConfiguredFile,
   importProjectPreviews,
   resolveContainedFile,
@@ -29,8 +30,6 @@ import { getVariants } from "../lib/variants.js";
 
 const app = express();
 const port = Number(process.env.PORT ?? 4177);
-const MAX_PREVIEW_LONG_EDGE = 2560;
-const PT_REFERENCE_LONG_EDGE = 1280;
 app.disable("x-powered-by");
 app.use("/lib", express.static(path.join(PROJECT_ROOT, "src", "lib")));
 app.use(express.json({ limit: "20mb" }));
@@ -49,16 +48,6 @@ async function orientedDimensions(bytes) {
   const { info } = await sharp(bytes).rotate().toBuffer({ resolveWithObject: true });
   if (!info.width || !info.height) throw new Error("The image is invalid.");
   return { width: info.width, height: info.height };
-}
-
-function scaleCanvasDimensions(width, height) {
-  const longEdge = Math.max(width, height);
-  if (longEdge <= MAX_PREVIEW_LONG_EDGE) return { width, height };
-  const scale = MAX_PREVIEW_LONG_EDGE / longEdge;
-  return {
-    width: Math.round(width * scale),
-    height: Math.round(height * scale),
-  };
 }
 
 function emptyProject(slug) {
@@ -96,20 +85,28 @@ function emptyProject(slug) {
       gender: "child",
       spectacled: false,
       nameField: { minLength: 2, maxLength: 10, pattern: "^[\\p{L} '\\-]+$", casing: "none" },
-      choices: ["hairColor", "skinColor", "hairstyles", "facialHair", "spectacles"],
+      choices: ["hairColor", "skinColor", "hairstyles", "spectacles"],
     }],
     choices: {
       hairColor: { label: "Hair colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
       skinColor: { label: "Skin colour", options: [{ id: "default", label: "Default", code: "A1", swatch: "#ffffff" }] },
       hairstyles: { label: "Hairstyles", options: [{ id: "default", label: "Default", code: "A1" }] },
-      facialHair: { label: "Facial hair", options: [{ id: "none", label: "None", code: "F1" }] },
       spectacles: { label: "Spectacles", options: [{ id: "no", label: "No", code: "S0" }, { id: "yes", label: "Yes", code: "S1" }] },
     },
-    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles", "facialHair"], separator: "_" },
-    pages: [],
+    variants: { keyOrder: ["skinColor", "hairColor", "hairstyles"], separator: "_" },
+    pages: [{
+      id: "page-dedication",
+      number: 1,
+      type: "dedication",
+      characterIds: [],
+      artVariants: {},
+      printArtVariants: {},
+      lines: [],
+      storyText: "",
+    }],
     artSource: {
       sourceFolder: "source/art/original",
-      sourcePattern: "{variant}/{variant}/{page}.jpg",
+      sourcePattern: "{variant}/{variant}/{pageId}.jpg",
       maxPreviewWidth: 2560,
       galleryPageNumbers: [],
     },
@@ -316,42 +313,64 @@ app.post("/api/projects/:slug/page-upload", upload.single("file"), async (reques
     const file = request.file;
     if (!file) throw new Error("Choose a page image.");
     const variant = String(request.body.variant ?? "").trim();
+    const pageId = String(request.body.pageId ?? "").trim();
     const pageNumber = Number(request.body.page);
     if (!/^[A-Za-z0-9_-]{1,200}$/.test(variant)) throw new Error("The page variant key is invalid.");
+    if (!/^[A-Za-z0-9_-]{1,80}$/.test(pageId)) throw new Error("The page id is invalid.");
     if (!Number.isSafeInteger(pageNumber) || pageNumber < 1) throw new Error("The page number is invalid.");
 
     const dimensions = await orientedDimensions(file.buffer);
     const project = await readProject(slug);
     if (!project.artSource?.sourceFolder) project.artSource = { ...(project.artSource ?? {}), sourceFolder: "source/art/original" };
-    if (!project.artSource.sourcePattern) project.artSource.sourcePattern = "{variant}/{variant}/{page}.jpg";
+    if (!project.artSource.sourcePattern) project.artSource.sourcePattern = "{variant}/{variant}/{pageId}.jpg";
 
-    const isFirstSizedImage = project.artSource?.canvasSizeSource !== "first-upload";
-    if (isFirstSizedImage) {
-      const scaled = scaleCanvasDimensions(dimensions.width, dimensions.height);
-      project.canvas.widthPx = scaled.width;
-      project.canvas.heightPx = scaled.height;
-      project.canvas.widthPt = PT_REFERENCE_LONG_EDGE;
-      project.canvas.heightPt = Number(((PT_REFERENCE_LONG_EDGE * scaled.height) / scaled.width).toFixed(3));
-      project.artSource.sourceDimensions = dimensions;
-      project.artSource.canvasSizeSource = "first-upload";
-    } else if (
-      dimensions.width !== project.artSource.sourceDimensions?.width ||
-      dimensions.height !== project.artSource.sourceDimensions?.height
-    ) {
-      throw new Error(`Page size mismatch: every page must match the first source dimensions ${project.artSource.sourceDimensions?.width} by ${project.artSource.sourceDimensions?.height}.`);
+    let pageRecord = project.pages?.find((item) => item.id === pageId);
+    if (!pageRecord) {
+      const characterIds = String(request.body.characterIds ?? "").split(",").filter(Boolean);
+      const knownCharacterIds = new Set((project.characters ?? []).map(({ id }) => id));
+      if (characterIds.some((id) => !knownCharacterIds.has(id))) {
+        throw new Error("The page contains an unknown character.");
+      }
+      pageRecord = {
+        id: pageId,
+        number: pageNumber,
+        type: "story",
+        characterIds,
+        artVariants: {},
+        printArtVariants: {},
+        lines: [],
+        storyText: "",
+      };
+      project.pages ??= [];
+      project.pages.push(pageRecord);
     }
-
+    let pageCanvas = pageRecord.canvas ?? createPageCanvas(dimensions, project.canvas);
+    if (pageRecord) {
+      pageRecord.canvas ??= pageCanvas;
+      pageRecord.artDimensions ??= {};
+      pageRecord.artDimensions[variant] = dimensions;
+    }
     const root = projectDirectory(slug);
     const extension = path.extname(file.originalname).toLowerCase() || ".jpg";
-    const relative = `source/art/original/${variant}/${variant}/${pageNumber}${extension}`;
+    const relative = `source/art/original/${variant}/${variant}/${pageId}${extension}`;
     const destination = resolveInside(root, relative);
+    pageRecord.artVariants ??= {};
+    pageRecord.printArtVariants ??= {};
+    pageRecord.artVariants[variant] = relative;
+    pageRecord.printArtVariants[variant] = relative;
+    if (!project.artSource.sourceDimensions) {
+      project.artSource.sourceDimensions = dimensions;
+      project.artSource.canvasSizeSource = "first-upload";
+      project.canvas = pageCanvas;
+    }
+
     await mkdir(path.dirname(destination), { recursive: true });
     await writeFile(destination, file.buffer);
     await saveProject(slug, project);
     response.status(201).json({
       path: relative,
       ...dimensions,
-      canvas: project.canvas,
+      canvas: pageCanvas,
     });
   } catch (error) {
     jsonError(response, error);
@@ -422,7 +441,11 @@ app.post("/api/projects/:slug/compare-reference", async (request, response) => {
     response.json({
       variant,
       page: page.number,
-      ...(await compareImages(reference, preview, project.canvas)),
+      ...(await compareImages(
+        reference,
+        preview,
+        project.pages.find((item) => item.id === row.pageId)?.canvas ?? project.canvas,
+      )),
     });
   } catch (error) {
     jsonError(response, error);
